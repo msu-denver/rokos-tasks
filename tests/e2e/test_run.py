@@ -33,13 +33,13 @@ WAIT_INTERVAL = 0.05
 
 ROOT = Path(__file__).resolve().parents[2]
 TRAFFIC = json.loads(
-    (ROOT / "content/campaigns/seed/beginner/traffic_light.json")
-    .read_text("utf-8")
+    (ROOT / "content/campaigns/seed/beginner/traffic_light.json").read_text(
+        "utf-8"
+    )
 )
 TRAFFIC_STAGE_1 = TRAFFIC["stages"][0]["reference_program"]
 PONG = json.loads(
-    (ROOT / "content/campaigns/seed/medium/pong.json")
-    .read_text("utf-8")
+    (ROOT / "content/campaigns/seed/medium/pong.json").read_text("utf-8")
 )
 
 KEY_PROGRAM = (
@@ -55,9 +55,10 @@ KEY_PROGRAM = (
 
 def _text(browser: webdriver.Chrome, test_id: str) -> str:
     """Return the exact text of a game element."""
-    return browser.find_element(
-        *selector(test_id)
-    ).get_attribute("textContent")
+    return browser.find_element(*selector(test_id)).get_attribute(
+        "textContent"
+    )
+
 
 def _turn_number(browser: webdriver.Chrome) -> int:
     """Return the current automatic turn, or -1 before output."""
@@ -69,22 +70,16 @@ def _turn_number(browser: webdriver.Chrome) -> int:
 def _wait_for_python(browser: webdriver.Chrome) -> None:
     """Wait until the browser is ready to execute Python."""
     button = WebDriverWait(browser, PYTHON_SECONDS).until(
-        expected_conditions.element_to_be_clickable(
-            selector("game-run")
-        )
+        expected_conditions.element_to_be_clickable(selector("game-run"))
     )
     assert button.get_attribute("textContent") == "Run"
 
 
-def _wait_for_status(
-    browser: webdriver.Chrome, status: str
-) -> None:
+def _wait_for_status(browser: webdriver.Chrome, status: str) -> None:
     """Wait for the local program to reach the expected status."""
     WebDriverWait(
         browser, EXECUTION_SECONDS, poll_frequency=WAIT_INTERVAL
-    ).until(
-        lambda driver: _text(driver, "game-run-status") == status
-    )
+    ).until(lambda driver: _text(driver, "game-run-status") == status)
 
 
 def _run(
@@ -118,20 +113,16 @@ def _set_stage(
 
 def _lives(browser: webdriver.Chrome) -> str:
     """Return the displayed life count."""
-    return browser.find_element(
-        *selector("game-lives")
-    ).get_attribute("aria-label")
+    return browser.find_element(*selector("game-lives")).get_attribute(
+        "aria-label"
+    )
 
 
 def _assert_idle(browser: webdriver.Chrome) -> None:
     """Verify that execution controls recover after a program ends."""
     _wait_for_python(browser)
-    assert not browser.find_element(
-        *selector("game-stop")
-    ).is_enabled()
-    assert browser.find_element(
-        *selector("game-submit")
-    ).is_enabled()
+    assert not browser.find_element(*selector("game-stop")).is_enabled()
+    assert browser.find_element(*selector("game-submit")).is_enabled()
 
 
 def test_run_program_without_losing_lives(
@@ -148,9 +139,7 @@ def test_run_program_without_losing_lives(
     _wait_for_status(browser, "Program finished.")
 
     assert _text(browser, "game-run-screen") == "Hello, world!"
-    assert browser.find_element(
-        *selector("game-console-body")
-    ).is_displayed()
+    assert browser.find_element(*selector("game-console-body")).is_displayed()
     assert _lives(browser) == lives
 
     run = db_session.get(GameRun, _current_run_id(browser))
@@ -189,9 +178,7 @@ def test_line_input_waits_for_enter(
     deadline = monotonic() + 1.2
     WebDriverWait(
         browser, EXECUTION_SECONDS, poll_frequency=WAIT_INTERVAL
-    ).until(
-        lambda driver: monotonic() >= deadline
-    )
+    ).until(lambda driver: monotonic() >= deadline)
 
     assert _text(browser, "game-run-status") == "Waiting for input…"
     assert field.is_enabled()
@@ -225,34 +212,22 @@ def test_keys_advance_automatically_and_stop(
     wait.until(lambda driver: _turn_number(driver) >= 10)
     assert _text(browser, "game-run-screen").splitlines()[1] == "Keys: "
 
-    browser.execute_script(
-        "monaco.editor.getEditors()[0].focus()"
-    )
+    browser.execute_script("monaco.editor.getEditors()[0].focus()")
     browser.switch_to.active_element.send_keys("z")
     target = _turn_number(browser) + 3
     wait.until(lambda driver: _turn_number(driver) >= target)
 
     assert _text(browser, "game-run-screen").splitlines()[1] == "Keys: "
 
-    assert browser.find_element(
-        *selector("game-run-hint")
-    ).is_displayed()
+    assert browser.find_element(*selector("game-run-hint")).is_displayed()
     assert not browser.find_element(
         *selector("game-run-input-form")
     ).is_displayed()
-    assert not browser.find_element(
-        *selector("game-run")
-    ).is_enabled()
-    assert not browser.find_element(
-        *selector("game-submit")
-    ).is_enabled()
+    assert not browser.find_element(*selector("game-run")).is_enabled()
+    assert not browser.find_element(*selector("game-submit")).is_enabled()
 
     screen.send_keys("q", "a")
-    wait.until(
-        lambda driver: "Keys: qa" in _text(
-            driver, "game-run-screen"
-        )
-    )
+    wait.until(lambda driver: "Keys: qa" in _text(driver, "game-run-screen"))
 
     browser.find_element(*selector("game-stop")).click()
     _wait_for_status(browser, "Program stopped.")
@@ -277,10 +252,7 @@ def test_run_displays_clean_traceback(
     ready = start_run(browser, live_server, db_session, "beginner")
     lives = _lives(browser)
 
-    code = (
-        'print("Starting program...")\n'
-        'raise ValueError("Test exception")'
-    )
+    code = 'print("Starting program...")\nraise ValueError("Test exception")'
     _run(browser, ready, code)
     _wait_for_status(browser, "Program stopped with an error.")
 
@@ -324,12 +296,8 @@ def test_run_timeout_and_recovery(
     _wait_for_status(browser, "Execution timed out.")
 
     assert monotonic() - started < 2.5
-    assert "more than 1 second" in _text(
-        browser, "game-run-timeout"
-    )
-    assert browser.find_element(
-        *selector("game-run-timeout")
-    ).is_displayed()
+    assert "more than 1 second" in _text(browser, "game-run-timeout")
+    assert browser.find_element(*selector("game-run-timeout")).is_displayed()
     assert _lives(browser) == lives
     _assert_idle(browser)
 
@@ -338,9 +306,7 @@ def test_run_timeout_and_recovery(
 
     assert _text(browser, "game-run-screen") == "Recovery successful!"
     for test_id in ("game-error", "game-run-timeout"):
-        assert not browser.find_element(
-            *selector(test_id)
-        ).is_displayed()
+        assert not browser.find_element(*selector(test_id)).is_displayed()
     assert _lives(browser) == lives
 
 
@@ -510,6 +476,7 @@ def test_run_is_disabled_during_submit(
     assert _text(browser, "game-verdict-heading") == "PASS"
     _assert_idle(browser)
 
+
 @requires_host_play
 def test_interactive_run_and_submit_match(
     browser: webdriver.Chrome,
@@ -578,15 +545,9 @@ def test_python_loading_disables_run(
         ready.until(lambda driver: requested.is_set())
 
         assert _text(browser, "game-run") == "Loading Python…"
-        assert not browser.find_element(
-            *selector("game-run")
-        ).is_enabled()
-        assert not browser.find_element(
-            *selector("game-stop")
-        ).is_enabled()
-        assert browser.find_element(
-            *selector("game-submit")
-        ).is_enabled()
+        assert not browser.find_element(*selector("game-run")).is_enabled()
+        assert not browser.find_element(*selector("game-stop")).is_enabled()
+        assert browser.find_element(*selector("game-submit")).is_enabled()
     finally:
         release.set()
 
@@ -622,18 +583,10 @@ def test_python_load_failure_preserves_submit(
     )
 
     assert _text(browser, "game-run") == "Python unavailable"
-    assert "Python could not load." in _text(
-        browser, "game-run-load-error"
-    )
-    assert not browser.find_element(
-        *selector("game-run")
-    ).is_enabled()
-    assert not browser.find_element(
-        *selector("game-stop")
-    ).is_enabled()
-    assert browser.find_element(
-        *selector("game-submit")
-    ).is_enabled()
+    assert "Python could not load." in _text(browser, "game-run-load-error")
+    assert not browser.find_element(*selector("game-run")).is_enabled()
+    assert not browser.find_element(*selector("game-stop")).is_enabled()
+    assert browser.find_element(*selector("game-submit")).is_enabled()
 
     write_code(browser, ready, TRAFFIC_STAGE_1)
     browser.find_element(*selector("game-submit")).click()
@@ -645,12 +598,8 @@ def test_python_load_failure_preserves_submit(
     )
 
     assert _text(browser, "game-verdict-heading") == "PASS"
-    assert not browser.find_element(
-        *selector("game-run")
-    ).is_enabled()
-    assert browser.find_element(
-        *selector("game-submit")
-    ).is_enabled()
+    assert not browser.find_element(*selector("game-run")).is_enabled()
+    assert browser.find_element(*selector("game-submit")).is_enabled()
 
 
 def test_run_pong_board(
@@ -679,7 +628,8 @@ def _paddle_top(browser: webdriver.Chrome, column: int) -> int:
     rows = _text(browser, "game-run-screen").splitlines()
     return next(
         (
-            index for index, row in enumerate(rows)
+            index
+            for index, row in enumerate(rows)
             if len(row) == 20 and row[column] == "|"
         ),
         -1,

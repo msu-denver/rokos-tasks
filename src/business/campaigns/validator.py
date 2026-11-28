@@ -346,9 +346,7 @@ class _StageCheck:
         inputs = verdict["inputs"]
 
         if self._input_style == "none" and inputs:
-            return [
-                "A stage with input 'none' must not send input."
-            ]
+            return ["A stage with input 'none' must not send input."]
 
         if self._input_style in ("lines", "keys") and not inputs:
             return [

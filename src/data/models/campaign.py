@@ -75,9 +75,7 @@ class Stage(Base):
     )
     number: Mapped[int] = mapped_column(Integer, nullable=False)
     prompt: Mapped[str] = mapped_column(Text, nullable=False)
-    input_style: Mapped[str] = mapped_column(
-        String(16), nullable=False
-    )
+    input_style: Mapped[str] = mapped_column(String(16), nullable=False)
     reference_program: Mapped[str] = mapped_column(Text, nullable=False)
     # Plays the player's program to grade it: the only grading data.
     check_script: Mapped[str] = mapped_column(Text, nullable=False)

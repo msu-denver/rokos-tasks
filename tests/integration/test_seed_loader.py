@@ -47,7 +47,8 @@ class TestSeedLoader:
         assert len(campaign.content_hash) == 64
         assert len(campaign.stages) == 2
         assert [stage.input_style for stage in campaign.stages] == [
-            "none", "lines"
+            "none",
+            "lines",
         ]
 
     def test_second_run_leaves_row_counts_unchanged(
@@ -155,7 +156,8 @@ class TestSeedLoader:
         assert updated.content_hash != initial_hash
         assert [stage.id for stage in updated.stages] == stage_ids
         assert [stage.input_style for stage in updated.stages] == [
-            "none", "keys"
+            "none",
+            "keys",
         ]
 
     @requires_host_play
@@ -349,7 +351,8 @@ class TestWithoutHostPlay:
         grade.assert_not_called()
         assert len(campaign.stages) == 2
         assert [stage.input_style for stage in campaign.stages] == [
-            "none", "lines"
+            "none",
+            "lines",
         ]
         assert "CI runs the rest" in logger.warning.call_args.args[0]
 
