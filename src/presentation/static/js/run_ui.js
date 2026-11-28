@@ -80,10 +80,11 @@ function finish_output(parts, message, error, timeout) {
   show_message(parts.timeout, timeout);
 }
 
-export function init_run(root, get_code, show_console, input_style) {
+export function init_run(root, get_code, show_console, initial_input_style) {
   const parts = get_parts(root);
   let state = "idle";
   let submitting = false;
+  let input_style = initial_input_style;
 
   function update_controls() {
     parts.run.disabled = state !== "ready" || submitting;
@@ -207,6 +208,14 @@ export function init_run(root, get_code, show_console, input_style) {
     player.queue_key(event.key);
   });
 
+  function set_input_style(value) {
+    input_style = value;
+    parts.output.hidden = true;
+    parts.screen.textContent = "";
+    parts.input.value = "";
+    finish_output(parts, "", "", "");
+  }
+
   function set_submitting(value) {
     submitting = value;
 
@@ -219,5 +228,5 @@ export function init_run(root, get_code, show_console, input_style) {
 
   player.init();
 
-  return set_submitting;
+  return {set_submitting, set_input_style};
 }

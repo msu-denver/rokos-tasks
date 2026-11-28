@@ -173,6 +173,14 @@ As a player, I want to run my program in the browser as often as I like, and typ
 - Stop terminates local execution without affecting lives or score.
 - Submit remains responsible for server-side grading.
 
+**Implementation notes**
+
+- The automatic turn interval is 100 ms (a target of 10 turns per second), pending team confirmation.
+- Normal Run execution does not contact the application server. Pyodide is not equivalent to the server-side security sandbox and does not guarantee network isolation.
+- Browser output is limited to 10,000 UTF-16 code units, excluding the truncation notice.
+- Campaign generators must provide valid stage input metadata.
+- Migration `0007_stage_input_style` backfills known seed stages only. Other existing stages require explicit input-style metadata before migration.
+
 **Acceptance Criteria**
 
 1. **[HIGH]** Run executes ordinary Python scripts in the browser, displays their output, and costs no lives.

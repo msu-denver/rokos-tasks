@@ -12,7 +12,7 @@ from threading import Event
 from time import monotonic
 
 import pytest
-from flask import Flask, request
+from flask import Flask, Response, request
 from selenium import webdriver
 from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.support import expected_conditions
@@ -387,6 +387,22 @@ def test_run_and_submit_show_matching_screens(
     ).is_displayed()
     _assert_idle(browser)
 
+    editor = browser.find_element(*selector("game-editor"))
+    assert editor.get_attribute("data-stage") == "2"
+    assert _text(browser, "game-run-screen") == ""
+
+    _run(browser, ready, "print(input())")
+    _wait_for_status(browser, "Waiting for input…")
+
+    field = browser.find_element(*selector("game-run-input"))
+    assert field.is_displayed()
+    assert field.is_enabled()
+    field.send_keys("Stage two", Keys.ENTER)
+
+    _wait_for_status(browser, "Program finished.")
+    assert _text(browser, "game-run-screen") == "Stage two"
+    _assert_idle(browser)
+
 
 def test_none_stage_rejects_input(
     browser: webdriver.Chrome,
@@ -483,8 +499,18 @@ def test_interactive_run_and_submit_match(
     live_server: str,
     db_session: Session,
     seeded_beginner: int,
+    app: Flask,
 ) -> None:
     """US5 AC8: Run and Submit agree after identical input sequences."""
+    replies: list[dict] = []
+
+    @app.after_request
+    def record_submit(response: Response) -> Response:
+        """Capture the grading reply before the victory page reloads."""
+        if request.path == "/game/submit" and request.method == "POST":
+            replies.append(response.get_json())
+        return response
+
     ready = start_run(browser, live_server, db_session, "beginner")
     _set_stage(browser, db_session, 2)
 
@@ -511,13 +537,19 @@ def test_interactive_run_and_submit_match(
     browser.find_element(*selector("game-submit")).click()
     WebDriverWait(browser, EXECUTION_SECONDS).until(
         expected_conditions.visibility_of_element_located(
-            selector("game-verdict")
+            selector("game-result-heading")
         )
     )
 
-    assert _text(browser, "game-verdict-heading") == "PASS"
-    assert _text(browser, "game-verdict-frame") == run_screen
-    _assert_idle(browser)
+    assert len(replies) == 1
+    verdict = replies[0]["verdict"]
+    assert verdict["passed"] is True
+    assert verdict["heading"] == "PASS"
+    assert verdict["last_screen"] == run_screen
+    assert replies[0]["run"]["status"] == "won"
+    assert _text(browser, "game-result-heading") == "Victory"
+    assert not browser.find_elements(*selector("game-run"))
+    assert not browser.find_elements(*selector("game-submit"))
 
 
 def test_python_loading_disables_run(
@@ -695,7 +727,16 @@ def test_keys_run_and_submit_match(
 ) -> None:
     """US5 AC8: Replay exactly the capped keys received during Run."""
     ready = start_run(browser, live_server, db_session, "medium")
-    _set_stage(browser, db_session, 2)
+
+    write_code(browser, ready, PONG["stages"][0]["reference_program"])
+    _assert_idle(browser)
+
+    editor = browser.find_element(*selector("game-editor"))
+    browser.find_element(*selector("game-submit")).click()
+    ready.until(lambda driver: editor.get_attribute("data-stage") == "2")
+
+    assert _text(browser, "game-verdict-heading") == "PASS"
+    _assert_idle(browser)
 
     code = (
         "import json\n"
