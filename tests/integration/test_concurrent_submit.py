@@ -34,6 +34,7 @@ def _committed_run(engine: Engine) -> tuple[int, int, int]:
                 Stage(
                     number=1,
                     prompt="Print one.",
+                    input_style="none",
                     reference_program="print(1)",
                     check_script="def check(game): pass",
                 )

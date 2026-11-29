@@ -80,6 +80,7 @@ def test_reference_passes(
     assert body["stage"] == {
         "number": 2,
         "prompt": PONG["stages"][1]["prompt"],
+        "input_style": "keys",
     }
     assert body["checkpoint"] == STAGE_1
     run = db_session.get_one(GameRun, run_id)

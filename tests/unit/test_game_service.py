@@ -1,7 +1,7 @@
 """
 File: test_game_service.py
 Description: Tests campaign selection, run startup, and stage progression.
-Author(s): Tyler Black
+Author(s): Tyler Black, Steph Rivera
 """
 
 import subprocess
@@ -194,8 +194,11 @@ def test_start_run_without_campaign_does_not_abandon_active_run() -> None:
 
 
 @pytest.mark.parametrize("number", [1, 2])
-def test_stage_view_contains_only_the_current_prompt(number: int) -> None:
-    """Expose the stage's prompt and progress, never its grading data."""
+@pytest.mark.parametrize("input_style", ["none", "lines", "keys"])
+def test_stage_view_contains_only_public_stage_data(
+    number: int, input_style: str
+) -> None:
+    """Expose prompt, progress, and input style, never grading data."""
     runs = Mock(spec=RunRepository)
     run = GameRun(
         campaign_id=42,
@@ -211,6 +214,7 @@ def test_stage_view_contains_only_the_current_prompt(number: int) -> None:
     runs.current_stage_for.return_value = Stage(
         id=45,
         prompt="Print twice the input.",
+        input_style=input_style,
         reference_program="secret reference",
         check_script="secret check",
     )
@@ -222,6 +226,7 @@ def test_stage_view_contains_only_the_current_prompt(number: int) -> None:
         number=number,
         lives=3,
         prompt="Print twice the input.",
+        input_style=input_style,
         checkpoint_code=None if number == 1 else "previous program",
     )
     assert "secret" not in repr(view)
@@ -297,7 +302,9 @@ def submit_game() -> tuple[GameService, Mock, Mock, GameRun]:
     runs.get_for_user.return_value = runs.lock_for_user.return_value = run
     runs.stage_count.return_value = 3
     runs.latest_checkpoint.return_value = None
-    runs.current_stage_for.return_value = Stage(prompt="Next prompt.")
+    runs.current_stage_for.return_value = Stage(
+        prompt="Next prompt.", input_style="lines"
+    )
 
     def save_checkpoint(checkpoint: Checkpoint) -> Checkpoint:
         runs.latest_checkpoint.return_value = checkpoint
@@ -337,7 +344,12 @@ def test_submit_pass_advances_using_arrival_time(
     )
     assert result.run == RunState("in_progress", 3, 2, 142, 142)
     assert result.next_stage == StageView(
-        Difficulty.EASY, 2, 3, "Next prompt.", CODE
+        difficulty=Difficulty.EASY,
+        number=2,
+        lives=3,
+        prompt="Next prompt.",
+        input_style="lines",
+        checkpoint_code=CODE,
     )
     assert result.checkpoint_code == CODE
     assert result.to_dict() == {
@@ -349,7 +361,11 @@ def test_submit_pass_advances_using_arrival_time(
             "score": 142,
             "stage_points": 142,
         },
-        "stage": {"number": 2, "prompt": "Next prompt."},
+        "stage": {
+            "number": 2,
+            "prompt": "Next prompt.",
+            "input_style": "lines",
+        },
         "checkpoint": CODE,
     }
     grading.grade.assert_called_once_with(PLAYER_ID, RUN_ID, CODE)

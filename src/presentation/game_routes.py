@@ -1,7 +1,7 @@
 """
 File: game_routes.py
 Description: Game blueprint providing player interaction and campaign routes.
-Author(s): Tyler Black, Richard Hall
+Author(s): Tyler Black, Richard Hall, Steph Rivera
 """
 
 import logging
@@ -12,6 +12,7 @@ from flask import (
     abort,
     current_app,
     jsonify,
+    make_response,
     redirect,
     render_template,
     request,
@@ -99,7 +100,7 @@ def create_run() -> Response | str:
 
 @game_blueprint.get("/play/<int:run_id>")
 @login_required
-def play(run_id: int) -> str:
+def play(run_id: int) -> Response | str:
     """Show the current stage or the result of the player's run."""
     game = build_game_service()
     try:
@@ -111,7 +112,14 @@ def play(run_id: int) -> str:
             )
     except RunNotFoundError:
         abort(404)
-    return render_template("game/play.html", stage=stage, run_id=run_id)
+
+    response = make_response(
+        render_template("game/play.html", stage=stage, run_id=run_id)
+    )
+    response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+    response.headers["Cross-Origin-Embedder-Policy"] = "require-corp"
+
+    return response
 
 
 def _is_int(value: object) -> bool:

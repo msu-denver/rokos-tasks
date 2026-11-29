@@ -1,7 +1,7 @@
 """
 File: game_service.py
 Description: Starts runs, applies stage verdicts, and exposes progress.
-Author(s): Tyler Black
+Author(s): Tyler Black, Steph Rivera
 """
 
 from collections.abc import Callable
@@ -52,6 +52,7 @@ class StageView:
     number: int
     lives: int
     prompt: str
+    input_style: str
     checkpoint_code: str | None = None
 
 
@@ -81,7 +82,11 @@ class SubmitResult:
         return {
             "verdict": self.verdict.to_dict(),
             "run": asdict(self.run),
-            "stage": {"number": stage.number, "prompt": stage.prompt}
+            "stage": {
+                "number": stage.number,
+                "prompt": stage.prompt,
+                "input_style": stage.input_style,
+            }
             if stage is not None
             else None,
             "checkpoint": self.checkpoint_code,
@@ -288,6 +293,7 @@ class GameService:
             number=run.current_stage,
             lives=run.lives,
             prompt=stage.prompt,
+            input_style=stage.input_style,
             checkpoint_code=checkpoint_code,
         )
 

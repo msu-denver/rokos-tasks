@@ -2,9 +2,9 @@
 File: submit.js
 Description: Submit (US6): sends the editor's code to the grading route,
     keeps the button disabled while the Overlord plays the program, and
-    shows the verdict or why there isn't one, then hands the reply on so
-    the page can apply the run's new state (US7).
-Author(s): Richard Hall, Tyler Black
+    shows the verdict, applies progression (US7), and coordinates
+    with local Python execution (US5).
+Author(s): Richard Hall, Tyler Black, Steph Rivera
 */
 
 const BUSY_LABEL = "The Overlord is playing your program…";
@@ -49,29 +49,39 @@ async function post_attempt(button, {code, stage}) {
   return {ok: response.ok, status: response.status, body};
 }
 
-// get_attempt returns {code, stage}: the editor's code and the stage the
-// page shows. show_console runs after every verdict or message is shown:
-// it opens a collapsed console and announces what's new. on_graded gets
-// the whole reply after a verdict, to apply the run's new state (US7).
+// get_attempt returns the editor's code and current stage.
+// show_console opens the console and announces the verdict.
+// on_graded applies progression; on_busy coordinates local execution.
 export function init_submit(
-  button, panel, get_attempt, show_console, on_graded,
+  button,
+  panel,
+  get_attempt,
+  show_console,
+  on_graded,
+  on_busy = () => {},
 ) {
   const idle_label = button.textContent;
 
   button.addEventListener("click", async () => {
+    if (button.disabled) return;
+
     button.disabled = true;
     button.textContent = BUSY_LABEL;
+
     let reloading = false;
+
     try {
+      on_busy(true);
+
       const {ok, status, body} = await post_attempt(button, get_attempt());
       if (status === CONFLICT) {
-        // The run moved on (another tab, or it ended): show where it is now.
-        // Nothing was shown, so the console and button stay as they are.
+        // Keep execution controls disabled until the stale page reloads.
         reloading = true;
         window.location.reload();
       } else if (ok) {
         show_verdict(panel, body.verdict);
         on_graded(body);
+        reloading = body.run.status !== "in_progress";
       } else {
         show_message(panel, body.message ?? FAILED_REQUEST);
       }
@@ -81,6 +91,7 @@ export function init_submit(
       if (!reloading) {
         button.disabled = false;
         button.textContent = idle_label;
+        on_busy(false);
         show_console();
       }
     }

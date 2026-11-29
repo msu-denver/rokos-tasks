@@ -232,15 +232,18 @@ def test_losing_every_life_shows_game_over(
 
 
 def _submit_and_wait_for_reload(browser: webdriver.Chrome) -> None:
-    """Submit, wait for the reload, and check Submit stayed busy until it."""
+    """Verify execution controls stay disabled until the page reloads."""
     # Record the button as the old page unloads, to read after the reload.
     browser.execute_script(
         """
         window.before_reload = true;
         window.addEventListener("pagehide", () => {
           const button = document.querySelector('[data-testid=game-submit]');
+          const run = document.querySelector('[data-testid=game-run]');
+          const stop = document.querySelector('[data-testid=game-stop]');
           sessionStorage.setItem("submit_on_unload", JSON.stringify(
-            [button.disabled, button.textContent]));
+            [button.disabled, button.textContent,
+             run.disabled, stop.disabled]));
         });
         """
     )
@@ -253,7 +256,12 @@ def _submit_and_wait_for_reload(browser: webdriver.Chrome) -> None:
     on_unload = browser.execute_script(
         "return JSON.parse(sessionStorage.getItem('submit_on_unload'))"
     )
-    assert on_unload == [True, "The Overlord is playing your program…"]
+    assert on_unload == [
+        True,
+        "The Overlord is playing your program…",
+        True,
+        True,
+    ]
 
 
 def _console_expanded(browser: webdriver.Chrome) -> str:
