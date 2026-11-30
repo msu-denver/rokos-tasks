@@ -1,7 +1,7 @@
 """
 File: test_run_repository.py
 Description: Tests run locking, replacement, and progress persistence.
-Author(s): Tyler Black
+Author(s): Tyler Black, Cameron Greeson
 """
 
 from concurrent.futures import ThreadPoolExecutor
@@ -197,3 +197,22 @@ def test_unknown_failure_kind_rejected(
                     submitted_at=run_with_stages.started_at,
                 )
             )
+
+
+def test_stage_timeout_failure_kind_is_accepted(
+    db_session: Session, run_with_stages: GameRun
+) -> None:
+    """Accept a submission recorded as a stage timeout (US8)."""
+    runs = RunRepository(db_session)
+    runs.add_submission(
+        Submission(
+            run_id=run_with_stages.id,
+            stage_number=1,
+            code="",
+            passed=False,
+            failure_kind="stage_timeout",
+            seconds_remaining=0,
+            submitted_at=run_with_stages.started_at,
+        )
+    )
+    db_session.flush()
