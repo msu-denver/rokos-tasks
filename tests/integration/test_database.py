@@ -2,7 +2,7 @@
 File: test_database.py
 Description: Integration tests for database session lifecycle, transaction
     rollback isolation, and Alembic migration reversibility.
-Author(s): Tyler Black
+Author(s): Tyler Black, Steph Rivera
 """
 
 from collections.abc import Iterator
@@ -46,6 +46,128 @@ def test_migrations_are_reversible(engine: Engine) -> None:
         command.upgrade(alembic_cfg, "head")
         command.downgrade(alembic_cfg, "base")
         command.upgrade(alembic_cfg, "head")
+
+
+def test_check_scripts_only_migration_keeps_gradable_data(
+    engine: Engine,
+) -> None:
+    """0006 deletes ungradable campaigns and their runs, keeps the rest.
+
+    Runs inside one rolled-back transaction, so the shared test schema
+    is left at head with no rows added. Test 0006 in isolation.
+    """
+    alembic_cfg = Config("alembic.ini")
+    alembic_cfg.set_main_option("sqlalchemy.url", TEST_DATABASE_URL)
+    connection = engine.connect()
+    transaction = connection.begin()
+    try:
+        alembic_cfg.attributes["connection"] = connection
+        command.downgrade(alembic_cfg, "0005_stage_check_script")
+        user = connection.execute(
+            text(
+                "INSERT INTO users (username, password_hash) "
+                "VALUES ('migrator', 'x') RETURNING id"
+            )
+        ).scalar_one()
+        ids = {}
+        for slug, script in (("old", None), ("new", "def check(game): ...")):
+            ids[slug] = connection.execute(
+                text(
+                    "INSERT INTO campaigns (title, difficulty, slug, "
+                    "content_hash) VALUES (:slug, 'beginner', :slug, 'h') "
+                    "RETURNING id"
+                ),
+                {"slug": f"migration/{slug}"},
+            ).scalar_one()
+            connection.execute(
+                text(
+                    "INSERT INTO stages (campaign_id, number, prompt, "
+                    "starter_code, reference_solution, check_script) "
+                    "VALUES (:id, 1, 'p', NULL, 'ref', :script)"
+                ),
+                {"id": ids[slug], "script": script},
+            )
+        connection.execute(
+            text(
+                "INSERT INTO game_runs (user_id, campaign_id, difficulty, "
+                "status, lives, current_stage, score, started_at, "
+                "stage_started_at) VALUES (:user, :campaign, 'beginner', "
+                "'in_progress', 4, 1, 0, now(), now())"
+            ),
+            {"user": user, "campaign": ids["old"]},
+        )
+
+        command.upgrade(alembic_cfg, "0006_check_scripts_only")
+
+        slugs = connection.execute(
+            text("SELECT slug FROM campaigns WHERE slug LIKE 'migration/%'")
+        ).scalars()
+        assert list(slugs) == ["migration/new"]
+        runs = connection.execute(
+            text("SELECT count(*) FROM game_runs WHERE user_id = :user"),
+            {"user": user},
+        ).scalar_one()
+        assert runs == 0
+        reference = connection.execute(
+            text(
+                "SELECT reference_program FROM stages WHERE campaign_id = :id"
+            ),
+            {"id": ids["new"]},
+        ).scalar_one()
+        assert reference == "ref"
+    finally:
+        transaction.rollback()
+        connection.close()
+
+
+def test_stage_input_style_migration_preserves_seed_stages(
+    engine: Engine,
+) -> None:
+    """0007 backfills the shipped stages without replacing their rows."""
+    expected = {
+        "beginner/traffic_light": ("beginner", ["none", "lines"]),
+        "easy/vending_machine": ("easy", ["lines", "lines", "lines"]),
+        "medium/pong": ("medium", ["none", "keys", "keys"]),
+    }
+    alembic_cfg = Config("alembic.ini")
+    alembic_cfg.set_main_option("sqlalchemy.url", TEST_DATABASE_URL)
+    connection = engine.connect()
+    transaction = connection.begin()
+    try:
+        alembic_cfg.attributes["connection"] = connection
+        command.downgrade(alembic_cfg, "0006_check_scripts_only")
+        rows = {}
+        for slug, (difficulty, styles) in expected.items():
+            campaign_id = connection.execute(
+                text(
+                    "INSERT INTO campaigns (title, difficulty, slug, "
+                    "content_hash, source) VALUES "
+                    "(:slug, :difficulty, :slug, 'h', 'seed') RETURNING id"
+                ),
+                {"slug": slug, "difficulty": difficulty},
+            ).scalar_one()
+            for number, style in enumerate(styles, 1):
+                stage_id = connection.execute(
+                    text(
+                        "INSERT INTO stages (campaign_id, number, prompt, "
+                        "reference_program, check_script) VALUES "
+                        "(:id, :number, 'p', 'ref', 'check') RETURNING id"
+                    ),
+                    {"id": campaign_id, "number": number},
+                ).scalar_one()
+                rows[stage_id] = (campaign_id, number, style, "ref", "check")
+
+        command.upgrade(alembic_cfg, "0007_stage_input_style")
+        actual = connection.execute(
+            text(
+                "SELECT id, campaign_id, number, input_style, "
+                "reference_program, check_script FROM stages"
+            )
+        )
+        assert {row[0]: tuple(row[1:]) for row in actual} == rows
+    finally:
+        transaction.rollback()
+        connection.close()
 
 
 def test_alembic_online_without_connection() -> None:

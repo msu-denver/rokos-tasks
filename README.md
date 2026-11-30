@@ -161,14 +161,38 @@ As a player, I want to read the Overlord's text prompt and write code in an edit
 
 As a player, I want to run my program in the browser as often as I like, and type to it or play it with my keyboard, so that I can see it working before the Overlord judges it.
 
+**Running a program**
+
+- Run executes a normal Python 3.13 script locally using Pyodide in a Web Worker.
+- Each stage declares its input style:
+  - `none`: Run displays output without accepting input.
+  - `lines`: Each `input()` waits for a line entered in the console.
+  - `keys`: Each `input()` receives buffered printable keys or an empty line at the turn rate.
+- Keyboard input is captured while the console has focus.
+- Run uses the existing console panel to display the latest screen.
+- Stop terminates local execution without affecting lives or score.
+- Submit remains responsible for server-side grading.
+
+**Implementation notes**
+
+- The automatic turn interval is 100 ms (a target of 10 turns per second), pending team confirmation.
+- Normal Run execution does not contact the application server. Pyodide is not equivalent to the server-side security sandbox and does not guarantee network isolation.
+- Browser output is limited to 10,000 UTF-16 code units, excluding the truncation notice.
+- Campaign generators must provide valid stage input metadata.
+- Migration `0007_stage_input_style` backfills known seed stages only. Other existing stages require explicit input-style metadata before migration.
+
 **Acceptance Criteria**
 
 1. **Given that** there is code in the editor, **when** I click Run, **then** my program runs in the browser like `python main.py`, everything it prints appears in the console panel, and I lose no lives.
 2. **Given that** the stage reads typed lines, **when** my program calls `input()`, **then** the console waits for me to type a line and press Enter, and my program continues with that line.
-3. **Given that** the stage is a real-time game, **when** my program calls `input()`, **then** it gets the keys I pressed since its last call (or an empty line) at the turn rate, and the console shows its latest screen.
+3. **Given that** the stage is a real-time game, **when** my program calls `input()`, **then** it gets the keys I pressed since its last call (or an empty line) at the turn rate, and the console shows its latest screen. A Pong program is playable this way.
 4. **Given that** my program exits, **when** it finishes, **then** the run ends normally, and I can run it again right away. Stop ends a run at any time.
-5. **Given that** my program crashes, **when** the error happens, **then** it stops and I see the traceback.
-6. **Given that** my program goes more than 1 second without asking for input or finishing, **when** that happens, **then** it is stopped and I see a friendly timeout message.
+5. **Given that** my program crashes, **when** the error happens, **then** it stops and I see the traceback, with frames from our own code hidden.
+6. **Given that** my program goes more than 1 second without asking for input or finishing, **when** that happens, **then** it is stopped, I see a friendly timeout message, and the next run works.
+7. **(proposed) Given that** I click Run, **when** it runs, **then** no request is sent to our server.
+8. **[MED] Given** the same program and the same input, **when** I Run it and when the Overlord plays it on Submit, **then** it gets input the same way (same input style, and the same 64-character cap on a `keys` line), so a program that works in Run behaves the same on Submit.
+9. **[MED] (proposed) Given that** Python is still loading, **when** the page opens, **then** the Run button is disabled and shows "Loading Python…" until it's ready.
+10. **[LOW] (proposed)** The turn rate for `keys` stages (currently 10 per second) and how the latest screen is drawn are the implementer's call.
 
 ### US6: The Overlord Plays My Program
 
@@ -409,6 +433,6 @@ make up                       # or: docker compose up --build
 Open <http://localhost:8000>. Containers: `web` (Flask + Gunicorn, port 8000), `db` (PostgreSQL 17).
 
 ```bash
-make down                 # or: docker compose down
-docker compose down -v    # stop and delete the database volume
+make down                               # or: docker compose --profile dev down
+docker compose --profile dev down -v    # also delete the database volume
 ```

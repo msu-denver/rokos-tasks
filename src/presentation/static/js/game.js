@@ -1,17 +1,61 @@
 /*
 File: game.js
-Description: Initializes the play page from the server-rendered stage.
-Author(s): Tyler Black, Richard Hall
+Description: Initializes browser gameplay, local Python execution,
+    and stage progression after graded submissions.
+Author(s): Tyler Black, Richard Hall, Steph Rivera
 */
 
+import {read_stage_data} from "./api.js";
+import {init_console} from "./console.js";
 import {init_editor} from "./editor.js";
-import {init_feed} from "./feed.js";
+import {init_feed, show_prompt} from "./feed.js";
+import {show_lives, show_stage} from "./hud.js";
+import {init_run} from "./run_ui.js";
 import {init_submit} from "./submit.js";
 
-init_feed(document.querySelector(".game-feed"));
-const get_code = init_editor(document.querySelector(".game-editor"));
+const by_test_id = (test_id) =>
+  document.querySelector(`[data-testid="${test_id}"]`);
+
+const stage_data = read_stage_data();
+const feed = document.querySelector(".game-feed");
+init_feed(feed);
+
+const editor_element = document.querySelector(".game-editor");
+const editor = init_editor(editor_element, stage_data.checkpoint);
+const show_console = init_console(by_test_id("game-console"), editor_element);
+
+const {set_submitting, set_input_style} = init_run(
+  document.querySelector(".game-editor-panel"),
+  () => editor.get_code(),
+  show_console,
+  stage_data.input_style,
+);
+
+function apply_run({run, stage, checkpoint}) {
+  if (run.status !== "in_progress") {
+    // The server draws the victory or game-over screen for a finished run.
+    editor.finish();
+    window.location.reload();
+    return;
+  }
+
+  show_lives(by_test_id("game-lives"), run.lives);
+
+  // After a fail the player's code stays put, next to the verdict that
+  // explains it (US7 AC6 is [LOW]; we chose this over the checkpoint reset).
+  if (stage) {
+    show_stage(by_test_id("game-stage-readout"), stage.number);
+    show_prompt(feed, stage.prompt);
+    editor.open_stage(stage.number, checkpoint);
+    set_input_style(stage.input_style);
+  }
+}
+
 init_submit(
-  document.querySelector('[data-testid="game-submit"]'),
-  document.querySelector('[data-testid="game-verdict"]'),
-  get_code,
+  by_test_id("game-submit"),
+  by_test_id("game-verdict"),
+  () => ({code: editor.get_code(), stage: editor.stage()}),
+  show_console,
+  apply_run,
+  set_submitting,
 );
