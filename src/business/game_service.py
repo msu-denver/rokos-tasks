@@ -22,6 +22,20 @@ from src.data.models.game_run import GameRun
 from src.data.models.submission import Submission
 from src.data.repositories.run_repository import RunRepository
 
+AUTO_SUBMIT_GRACE = timedelta(seconds=5)
+
+# A submit that arrives too late fails without running the program.
+STAGE_TIMEOUT = Verdict(
+    passed=False,
+    heading="Time's up.",
+    kind="stage_timeout",
+    reason="The stage's time ran out before you submitted.",
+    turn=0,
+    inputs=(),
+    last_screen=None,
+    traceback="",
+)
+
 
 @dataclass(frozen=True)
 class TierOverview:
@@ -192,7 +206,13 @@ class GameService:
         return self._stage_view(run, self._checkpoint_code(run))
 
     def submit_stage(
-        self, user_id: int, run_id: int, code: str, stage: int
+        self,
+        user_id: int,
+        run_id: int,
+        code: str,
+        stage: int,
+        *,
+        auto: bool = False,
     ) -> SubmitResult:
         """Grade and apply one attempt if the run still matches its snapshot.
 
@@ -201,6 +221,8 @@ class GameService:
             run_id: One of the player's runs.
             code: The program in the editor.
             stage: The stage the player's page shows.
+            auto: Whether the timer sent this at 00:00, which allows a
+                short grace period.
 
         Returns:
             The verdict and the run's state after applying it.
@@ -226,7 +248,13 @@ class GameService:
         seconds_remaining = ScoreCalculator.seconds_remaining(
             difficulty.minutes_per_stage * 60, started, arrived
         )
-        verdict = self._grading.grade(user_id, run_id, code)
+        deadline = self.stage_deadline(run)
+        grace = AUTO_SUBMIT_GRACE if auto else timedelta(0)
+        if arrived > deadline + grace:
+            # Too late: the stage times out without running the code.
+            verdict = STAGE_TIMEOUT
+        else:
+            verdict = self._grading.grade(user_id, run_id, code)
         run = self._lock_snapshot(user_id, run_id, stage, started)
         submission = Submission(
             run_id=run_id,

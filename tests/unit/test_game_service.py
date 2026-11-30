@@ -568,3 +568,51 @@ def test_stage_deadline_adds_the_tier_limit(tier: Difficulty) -> None:
     run = GameRun(difficulty=tier.value, stage_started_at=NOW)
     expected = NOW + timedelta(minutes=tier.minutes_per_stage)
     assert GameService.stage_deadline(run) == expected
+
+
+EASY_DEADLINE = NOW + timedelta(minutes=5)
+
+
+def service_at(runs: Mock, grading: Mock, arrived: datetime) -> GameService:
+    """Build a service whose attempt arrives at the given time."""
+    clock = Mock(side_effect=[arrived, arrived + timedelta(seconds=1)])
+    return GameService(
+        Mock(spec=CampaignSelector), runs, clock, grading=grading
+    )
+
+
+def test_manual_submit_after_deadline_times_out_without_grading(
+    submit_game: tuple[GameService, Mock, Mock, GameRun],
+) -> None:
+    """A late manual submit costs a life and never runs the code."""
+    _, runs, grading, run = submit_game
+    late = EASY_DEADLINE + timedelta(seconds=1)
+    service = service_at(runs, grading, late)
+
+    result = service.submit_stage(PLAYER_ID, RUN_ID, CODE, run.current_stage)
+
+    assert result.verdict.kind == "stage_timeout"
+    grading.grade.assert_not_called()
+    assert run.lives == 2
+    submission = runs.add_submission.call_args.args[0]
+    assert submission.failure_kind == "stage_timeout"
+    assert submission.seconds_remaining == 0
+
+
+@pytest.mark.parametrize(("seconds_late", "graded"), [(3, True), (6, False)])
+def test_auto_submit_gets_a_short_grace(
+    submit_game: tuple[GameService, Mock, Mock, GameRun],
+    seconds_late: int,
+    graded: bool,
+) -> None:
+    """An auto submit within 5 s of the deadline is graded; later, it isn't."""
+    _, runs, grading, run = submit_game
+    arrived = EASY_DEADLINE + timedelta(seconds=seconds_late)
+    service = service_at(runs, grading, arrived)
+
+    result = service.submit_stage(
+        PLAYER_ID, RUN_ID, CODE, run.current_stage, auto=True
+    )
+
+    assert grading.grade.called is graded
+    assert (result.verdict.kind == "stage_timeout") is not graded
