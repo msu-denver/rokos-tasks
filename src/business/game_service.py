@@ -205,6 +205,46 @@ class GameService:
             return None
         return self._stage_view(run, self._checkpoint_code(run))
 
+    def expire_overdue_stage(self, user_id: int, run_id: int) -> bool:
+        """Fail the current stage if its time ran out with no submit.
+
+        Applies at most once per deadline: the run is locked, and nothing
+        happens if another request already moved the stage on. It also
+        waits out the auto-submit grace, so an auto submit can still count.
+
+        Returns:
+            True if the stage timed out and a life was taken.
+
+        Raises:
+            RunNotFoundError: If the player does not own the run.
+        """
+        now = self._clock()
+        run = self._owned_run(user_id, run_id)
+        if run.status != "in_progress":
+            return False
+        if now <= self.stage_deadline(run) + AUTO_SUBMIT_GRACE:
+            return False
+        stage, started = run.current_stage, run.stage_started_at
+        try:
+            run = self._lock_snapshot(user_id, run_id, stage, started)
+        except StaleSubmitError:
+            # Another request already handled this deadline.
+            return False
+        submission = Submission(
+            run_id=run_id,
+            stage_number=stage,
+            code="",
+            passed=False,
+            failure_kind="stage_timeout",
+            seconds_remaining=0,
+            submitted_at=now,
+        )
+        self._apply_verdict(
+            run, submission, STAGE_TIMEOUT, Difficulty(run.difficulty)
+        )
+        self._runs.commit()
+        return True
+
     def submit_stage(
         self,
         user_id: int,

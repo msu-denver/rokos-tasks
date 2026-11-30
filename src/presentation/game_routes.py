@@ -1,7 +1,7 @@
 """
 File: game_routes.py
 Description: Game blueprint providing player interaction and campaign routes.
-Author(s): Tyler Black, Richard Hall, Steph Rivera
+Author(s): Tyler Black, Richard Hall, Steph Rivera, Cameron Greeson
 """
 
 import logging
@@ -104,6 +104,8 @@ def play(run_id: int) -> Response | str:
     """Show the current stage or the result of the player's run."""
     game = build_game_service()
     try:
+        game.expire_overdue_stage(current_user.id, run_id)
+        stage = game.get_stage_view(current_user.id, run_id)
         stage = game.get_stage_view(current_user.id, run_id)
         if stage is None:
             result = game.get_result_view(current_user.id, run_id)

@@ -616,3 +616,54 @@ def test_auto_submit_gets_a_short_grace(
 
     assert grading.grade.called is graded
     assert (result.verdict.kind == "stage_timeout") is not graded
+
+
+def test_overdue_stage_costs_one_life_on_open(
+    submit_game: tuple[GameService, Mock, Mock, GameRun],
+) -> None:
+    """Opening a run past its deadline and grace times the stage out."""
+    _, runs, grading, run = submit_game
+    opened = EASY_DEADLINE + timedelta(seconds=6)
+    service = service_at(runs, grading, opened)
+
+    assert service.expire_overdue_stage(PLAYER_ID, RUN_ID) is True
+
+    assert run.lives == 2
+    assert run.stage_started_at == opened + timedelta(seconds=1)
+    grading.grade.assert_not_called()
+    submission = runs.add_submission.call_args.args[0]
+    assert submission.failure_kind == "stage_timeout"
+    runs.commit.assert_called_once()
+
+
+@pytest.mark.parametrize("seconds_after", [-60, 0, 5])
+def test_stage_within_time_or_grace_is_left_alone(
+    submit_game: tuple[GameService, Mock, Mock, GameRun],
+    seconds_after: int,
+) -> None:
+    """Before the deadline plus 5 s, opening the run changes nothing."""
+    _, runs, grading, run = submit_game
+    opened = EASY_DEADLINE + timedelta(seconds=seconds_after)
+    service = service_at(runs, grading, opened)
+
+    assert service.expire_overdue_stage(PLAYER_ID, RUN_ID) is False
+
+    assert run.lives == 3
+    runs.lock_for_user.assert_not_called()
+    runs.add_submission.assert_not_called()
+
+
+def test_overdue_stage_already_handled_is_not_charged_twice(
+    submit_game: tuple[GameService, Mock, Mock, GameRun],
+) -> None:
+    """If another request already reset the stage, no second life is lost."""
+    _, runs, grading, run = submit_game
+    runs.lock_for_user.return_value = GameRun(
+        status="in_progress", current_stage=1, stage_started_at=APPLIED
+    )
+    service = service_at(runs, grading, EASY_DEADLINE + timedelta(seconds=6))
+
+    assert service.expire_overdue_stage(PLAYER_ID, RUN_ID) is False
+
+    runs.add_submission.assert_not_called()
+    runs.rollback.assert_called_once()
