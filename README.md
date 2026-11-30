@@ -183,16 +183,16 @@ As a player, I want to run my program in the browser as often as I like, and typ
 
 **Acceptance Criteria**
 
-1. **[HIGH]** Run executes ordinary Python scripts in the browser, displays their output, and costs no lives.
-2. **[HIGH]** Lines stages accept input when the player presses Enter.
-3. **[HIGH]** Keys stages advance automatically and receive buffered keyboard input or an empty line.
-4. **[HIGH]** Programs can finish normally, be stopped, and be run again.
-5. **[HIGH]** Program crashes display tracebacks without internal execution frames.
-6. **[HIGH]** Programs exceeding one second of execution between input requests or completion are stopped, with a friendly timeout message and recovery.
-7. **[HIGH, proposed]** Run sends no requests to the application server.
-8. **[MED]** Run and Submit use consistent input semantics, including the 64-character keys limit.
-9. **[MED, proposed]** Run is disabled and displays a loading message until Python is ready.
-10. **[LOW, proposed]** Keys stages use a fixed turn rate, currently implemented at 10 turns per second, and display the latest screen.
+1. **Given that** there is code in the editor, **when** I click Run, **then** my program runs in the browser like `python main.py`, everything it prints appears in the console panel, and I lose no lives.
+2. **Given that** the stage reads typed lines, **when** my program calls `input()`, **then** the console waits for me to type a line and press Enter, and my program continues with that line.
+3. **Given that** the stage is a real-time game, **when** my program calls `input()`, **then** it gets the keys I pressed since its last call (or an empty line) at the turn rate, and the console shows its latest screen. A Pong program is playable this way.
+4. **Given that** my program exits, **when** it finishes, **then** the run ends normally, and I can run it again right away. Stop ends a run at any time.
+5. **Given that** my program crashes, **when** the error happens, **then** it stops and I see the traceback, with frames from our own code hidden.
+6. **Given that** my program goes more than 1 second without asking for input or finishing, **when** that happens, **then** it is stopped, I see a friendly timeout message, and the next run works.
+7. **(proposed) Given that** I click Run, **when** it runs, **then** no request is sent to our server.
+8. **[MED] Given** the same program and the same input, **when** I Run it and when the Overlord plays it on Submit, **then** it gets input the same way (same input style, and the same 64-character cap on a `keys` line), so a program that works in Run behaves the same on Submit.
+9. **[MED] (proposed) Given that** Python is still loading, **when** the page opens, **then** the Run button is disabled and shows "Loading Python…" until it's ready.
+10. **[LOW] (proposed)** The turn rate for `keys` stages (currently 10 per second) and how the latest screen is drawn are the implementer's call.
 
 ### US6: The Overlord Plays My Program
 
@@ -200,7 +200,7 @@ As a player, I want the Overlord to play my program and check it against the sta
 
 **Acceptance Criteria**
 
-1. **Given that** there is code in the editor, **when** I click Submit, **then** my program runs in the server sandbox, the stage's check script plays it (sending keys and reading frames, never reading my code), and I receive a pass or fail verdict within about 10 seconds.
+1. **Given that** there is code in the editor, **when** I click Submit, **then** my program runs in the server sandbox, the stage's check script plays it (reading the screens it prints and typing input when the stage uses input, never reading my code), and I receive a pass or fail verdict within about 10 seconds.
 2. **Given that** my program breaks a rule of the stage, crashes, or times out, **when** grading finishes, **then** the verdict is fail and names what went wrong (the broken rule, the error, or the timeout).
 3. **Given that** two programs follow the stage's rules but differ in details the rules don't fix (speed, starting position, a random serve), **when** each is submitted, **then** both pass.
 
@@ -240,7 +240,7 @@ As a player, I want the AI Overlord to react to what happens and show me why I f
 **Acceptance Criteria**
 
 1. **Given that** a game event occurs (stage start, under 60 seconds left, fail, pass, victory, defeat), **when** it happens, **then** the Overlord adds a matching line from the dialogue file to its scrolling feed and does not repeat the line it just used.
-2. **Given that** I fail a stage on Beginner, Easy, or Medium, **when** the verdict appears, **then** I see the rule I broke, the tick it broke on, the keys the Overlord had pressed, and the frame my program printed. On Hard and above I see only the rule, plus the traceback if my code crashed.
+2. **Given that** I fail a stage on Beginner, Easy, or Medium, **when** the verdict appears, **then** I see the rule I broke, the turn it broke on, the input the Overlord had given my program, and the last screen my program printed. On Hard and above I see only the rule, plus the traceback if my code crashed.
 3. **Given that** the stage timer runs down, **when** it crosses the pressure and critical thresholds, **then** the Overlord's messages and the screen escalate in tone and color, starting sooner on harder tiers ([design.md §6](docs/design.md#6-overlord-feed-and-escalation)).
 
 ### US11: AI-Generated Campaigns
@@ -293,7 +293,7 @@ Removed by team decision (#25). Failure feedback (US10) and campaign validation 
 
 ### US17: Playable Finale (Merged into US5)
 
-Every program is now a playable loop, and US5 lets the player play it at any stage, so this story no longer exists on its own.
+US5 lets the player run and play their program at any stage, including a finished game like Pong, so this story no longer exists on its own.
 
 ## Product Backlog
 
@@ -405,7 +405,7 @@ _Added after the first Sprint 1 daily scrum._
 
 ### White-Box Test: Grading Verdict Logic
 
-- **Tests:** `GradingService` verdict logic, designed from its branches (pass, broken rule, crash with traceback, per-tick timeout, whole-run timeout, broken check script, runner unavailable, stop at first failure).
+- **Tests:** `GradingService` verdict logic, designed from its branches (pass, broken rule, crash with traceback, per-turn timeout, whole-run timeout, broken check script, runner unavailable, stop at first failure).
 - **Location:** `tests/unit/test_grading_service.py` (`@pytest.mark.whitebox`)
 - **Outcome:** _TBD_
 
