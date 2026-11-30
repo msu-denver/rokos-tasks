@@ -52,12 +52,12 @@ Every stage asks the player for a **complete Python program**: a normal script, 
 * **Finishing.** Exiting after printing is a normal finish, not a failure. What the program printed last is its final screen.
 * **Turns.** A **turn** runs from one input request (or the start) to the next input request or exit.
 
-**(Proposed) Input style.** Each stage declares an input style in the campaign data, for example `"input": "none" | "lines" | "keys"`:
+**Input style.** Each stage declares an input style in the campaign data: `"input": "none" | "lines" | "keys"`. The validator rejects a stage whose reference program doesn't match it.
 * `none`: the program reads no input.
 * `lines`: each `input()` waits for a typed line, like a person pressing Enter.
 * `keys`: a real-time game. Each `input()` gets the keys pressed since the last call, or an empty line, at a fixed turn rate, so the game keeps moving when no key is pressed.
 
-The prompt states it, and the check scripts, the validator, Run (US5), and the generator (US11) follow it. The names and the turn rate are still open.
+The prompt states it, and the check scripts, the validator, Run (US5), and the generator (US11) follow it. **(Proposed)** Run plays a `keys` stage at 10 turns per second; the team hasn't confirmed that rate yet.
 
 Each stage gives the player:
 * **Prompt.** One plain-text message in the Overlord's feed. It states the feature, when and how the program reads input, the controls, the characters on the screen (for example `O` for the ball, `|` for a paddle), and the rules the Overlord will check.
@@ -124,7 +124,7 @@ Selecting a difficulty configures the number of cumulative stages, per-stage cou
 Beginner and Easy should lean heavily on the **hand-checked seed library**; LLM-generated campaigns fill out Medium and above.
 
 ### 3.2 Run vs. Submit
-* **Run (unlimited, no life penalty):** Runs the player's program **in the browser via Pyodide** (Python compiled to WebAssembly), like `python main.py`. Its output goes to the console panel under the editor. Pyodide runs in a Web Worker: when the program calls `input()`, the worker blocks on a `SharedArrayBuffer` until the page hands it a line, either a typed line (`lines`) or the keys pressed since the last call (`keys`, input styles proposed in [§2.2](#22-the-stage-contract-a-program-the-overlord-can-play)).
+* **Run (unlimited, no life penalty):** Runs the player's program **in the browser via Pyodide** (Python compiled to WebAssembly), like `python main.py`. Its output goes to the console panel under the editor. Pyodide runs in a Web Worker: when the program calls `input()`, the worker blocks on a `SharedArrayBuffer` until the page hands it a line, either a typed line (`lines`) or the keys pressed since the last call (`keys`, input styles in [§2.2](#22-the-stage-contract-a-program-the-overlord-can-play)).
 * **Submit (graded, costs 1 life on failure):** Clicking **Submit**, or letting the countdown reach `00:00`, has the Overlord play the program in the **server sandbox** ([§2.4](#24-submission-evaluation-the-overlord-plays-it-no-llm)). Check scripts never leave the server.
 
 ### 3.3 Deterministic Leaderboard Scoring
@@ -199,6 +199,7 @@ Hand-written seed campaigns use the **same JSON schema**. Humans write the promp
     {
       "stage": 2,
       "prompt": "A ball. Thrilling. Now give it company: two paddles ...",
+      "input": "keys",
       "check_script": "def check(game):\n    board = game.screen()\n    board = game.send('q')\n    ...",
       "reference_program": "...",
       "broken_program": "..."
@@ -207,7 +208,7 @@ Hand-written seed campaigns use the **same JSON schema**. Humans write the promp
 }
 ```
 
-Stages have no starter code: the editor starts empty in stage 1 and with the player's checkpoint after that. **(Proposed)** Each stage will also declare its input style (`"input": "none" | "lines" | "keys"`, [§2.2](#22-the-stage-contract-a-program-the-overlord-can-play)).
+Stages have no starter code: the editor starts empty in stage 1 and with the player's checkpoint after that. Each stage also declares its input style (`"input": "none" | "lines" | "keys"`, [§2.2](#22-the-stage-contract-a-program-the-overlord-can-play)).
 
 ---
 
