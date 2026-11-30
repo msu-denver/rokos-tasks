@@ -1,12 +1,12 @@
 """
 File: game_service.py
 Description: Starts runs, applies stage verdicts, and exposes progress.
-Author(s): Tyler Black, Steph Rivera
+Author(s): Tyler Black, Steph Rivera, Cameron Greeson
 """
 
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from src.business.campaign_selector import CampaignSelector
 from src.business.difficulty import Difficulty
@@ -177,6 +177,12 @@ class GameService:
     def active_run(self, user_id: int) -> GameRun | None:
         """Return the player's in-progress run, if any."""
         return self._runs.active_for(user_id)
+
+    @staticmethod
+    def stage_deadline(run: GameRun) -> datetime:
+        """Return when the run's current stage runs out of time."""
+        minutes = Difficulty(run.difficulty).minutes_per_stage
+        return run.stage_started_at + timedelta(minutes=minutes)
 
     def get_stage_view(self, user_id: int, run_id: int) -> StageView | None:
         """Return the owned run's public stage, or None for a finished run."""

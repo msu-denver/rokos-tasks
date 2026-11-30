@@ -1,7 +1,7 @@
 """
 File: test_game_service.py
 Description: Tests campaign selection, run startup, and stage progression.
-Author(s): Tyler Black, Steph Rivera
+Author(s): Tyler Black, Steph Rivera, Cameron Greeson
 """
 
 import subprocess
@@ -560,3 +560,11 @@ def test_submit_requires_grader() -> None:
         service.submit_stage(PLAYER_ID, RUN_ID, CODE, 1)
 
     runs.get_for_user.assert_not_called()
+
+
+@pytest.mark.parametrize("tier", list(Difficulty))
+def test_stage_deadline_adds_the_tier_limit(tier: Difficulty) -> None:
+    """The deadline is the stage start plus the tier's minutes per stage."""
+    run = GameRun(difficulty=tier.value, stage_started_at=NOW)
+    expected = NOW + timedelta(minutes=tier.minutes_per_stage)
+    assert GameService.stage_deadline(run) == expected
