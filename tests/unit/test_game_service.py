@@ -206,6 +206,7 @@ def test_stage_view_contains_only_public_stage_data(
         status="in_progress",
         current_stage=number,
         lives=3,
+        stage_started_at=NOW,
     )
     runs.get_for_user.return_value = run
     runs.latest_checkpoint.return_value = (
@@ -228,6 +229,7 @@ def test_stage_view_contains_only_public_stage_data(
         prompt="Print twice the input.",
         input_style=input_style,
         checkpoint_code=None if number == 1 else "previous program",
+        deadline=NOW + timedelta(minutes=4),
     )
     assert "secret" not in repr(view)
     runs.get_for_user.assert_called_once_with(12, PLAYER_ID)
@@ -350,6 +352,7 @@ def test_submit_pass_advances_using_arrival_time(
         prompt="Next prompt.",
         input_style="lines",
         checkpoint_code=CODE,
+        deadline=APPLIED + timedelta(minutes=5),
     )
     assert result.checkpoint_code == CODE
     assert result.to_dict() == {
@@ -367,6 +370,7 @@ def test_submit_pass_advances_using_arrival_time(
             "input_style": "lines",
         },
         "checkpoint": CODE,
+        "deadline": (APPLIED + timedelta(minutes=5)).isoformat(),
     }
     grading.grade.assert_called_once_with(PLAYER_ID, RUN_ID, CODE)
     runs.commit.assert_called_once_with()

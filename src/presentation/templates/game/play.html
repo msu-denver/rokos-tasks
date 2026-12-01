@@ -21,8 +21,8 @@ Author(s): Tyler Black, Richard Hall, Steph Rivera
 {% block header_status %}
   {% if stage %}
     <div class="game-hud">
-      {# Static placeholder; the countdown arrives with US8. #}
-      <span class="game-timer" data-testid="game-timer" role="timer">00:00</span>
+      <span class="game-timer" data-testid="game-timer" role="timer"
+            data-deadline="{{ stage.deadline.isoformat() }}">00:00</span>
       <span class="game-lives" data-testid="game-lives" role="img"
             aria-label="{{ stage.lives }} of {{ stage.difficulty.starting_lives }} lives">
         {% for cell in range(stage.difficulty.starting_lives) %}

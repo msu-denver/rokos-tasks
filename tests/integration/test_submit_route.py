@@ -293,7 +293,13 @@ def test_stale_submit_returns_conflict(
     """US7 AC5: a verdict for a run that changed while grading gets 409."""
 
     def reject(
-        self: GameService, user_id: int, run_id: int, code: str, stage: int
+        self: GameService,
+        user_id: int,
+        run_id: int,
+        code: str,
+        stage: int,
+        *,
+        auto: bool = False,
     ) -> None:
         raise StaleSubmitError
 
@@ -313,6 +319,7 @@ def test_stale_submit_returns_conflict(
         {"run_id": 1, "code": ""},
         {"run_id": 1, "stage": "1", "code": ""},
         {"run_id": 1, "stage": True, "code": ""},
+        {"run_id": 1, "stage": 1, "code": "", "auto": "yes"},
     ],
 )
 def test_bad_body_is_400(player: FlaskClient, body: object):

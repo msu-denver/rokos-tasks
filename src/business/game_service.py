@@ -68,6 +68,7 @@ class StageView:
     prompt: str
     input_style: str
     checkpoint_code: str | None = None
+    deadline: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -89,6 +90,7 @@ class SubmitResult:
     run: RunState
     next_stage: StageView | None
     checkpoint_code: str | None
+    deadline: datetime | None = None
 
     def to_dict(self) -> dict:
         """Return the response payload for a counted submission."""
@@ -104,6 +106,9 @@ class SubmitResult:
             if stage is not None
             else None,
             "checkpoint": self.checkpoint_code,
+            "deadline": self.deadline.isoformat()
+            if self.deadline is not None
+            else None,
         }
 
 
@@ -369,6 +374,7 @@ class GameService:
             prompt=stage.prompt,
             input_style=stage.input_style,
             checkpoint_code=checkpoint_code,
+            deadline=self.stage_deadline(run),
         )
 
     def _checkpoint_code(self, run: GameRun) -> str | None:
@@ -403,7 +409,12 @@ class GameService:
         checkpoint_code = (
             self._checkpoint_code(run) if run.status == "in_progress" else None
         )
-        return SubmitResult(verdict, state, next_stage, checkpoint_code)
+        deadline = (
+            self.stage_deadline(run) if run.status == "in_progress" else None
+        )
+        return SubmitResult(
+            verdict, state, next_stage, checkpoint_code, deadline
+        )
 
     def _apply_pass(
         self,

@@ -141,12 +141,20 @@ def submit() -> tuple[Response, int]:
         abort(400)
     run_id, stage = payload.get("run_id"), payload.get("stage")
     code = payload.get("code")
-    if not (_is_int(run_id) and _is_int(stage) and isinstance(code, str)):
+    auto = payload.get("auto", False)
+    if not (
+        _is_int(run_id)
+        and _is_int(stage)
+        and isinstance(code, str)
+        and isinstance(auto, bool)
+    ):
         abort(400)
 
     game = build_game_service(current_app.config["RUNNER_URL"])
     try:
-        result = game.submit_stage(current_user.id, run_id, code, stage)
+        result = game.submit_stage(
+            current_user.id, run_id, code, stage, auto=auto
+        )
     except RunNotFoundError:
         abort(404)
     except RunFinishedError:
