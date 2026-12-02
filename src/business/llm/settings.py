@@ -6,6 +6,7 @@ Description: Typed views of config/llm.toml (models per job, prices,
 Author(s): Tyler Black
 """
 
+import math
 import os
 import shlex
 from dataclasses import dataclass
@@ -86,9 +87,12 @@ def _env_float(name: str, default: float) -> float:
     if not raw:
         return default
     try:
-        return float(raw)
+        value = float(raw)
     except ValueError as error:
         raise ConfigError(f"{name} must be a number, got {raw!r}") from error
+    if not math.isfinite(value) or value < 0:
+        raise ConfigError(f"{name} must be a number of dollars, got {raw!r}")
+    return value
 
 
 def _role(name: str, table: dict[str, Any]) -> RoleSettings:

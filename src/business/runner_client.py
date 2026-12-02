@@ -29,6 +29,12 @@ class CheckScriptBrokenError(Exception):
     """The stage's check script failed in the runner: a campaign bug."""
 
 
+class RunnerRejectedError(RunnerUnavailableError):
+    """The runner refused the request itself (HTTP 400), for example
+    because the program is larger than it accepts.
+    """
+
+
 class RunnerClient:
     """Calls the runner's HTTP API."""
 
@@ -93,5 +99,7 @@ class RunnerClient:
             status == "check_error"
         ):
             return CheckScriptBrokenError("the check script failed")
+        if code == HTTPStatus.BAD_REQUEST:
+            return RunnerRejectedError(f"runner replied {code}")
         logger.error("runner replied %s (%s)", code, status)
         return RunnerUnavailableError(f"runner replied {code}")

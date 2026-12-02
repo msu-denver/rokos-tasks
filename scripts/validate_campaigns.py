@@ -28,13 +28,19 @@ from src.business.runner_transport import (  # noqa: E402
     default_runner_transport,
 )
 
+SEED_DIR = Path("content/campaigns/seed")
 GENERATED_DIR = Path("content/campaigns/generated")
-CAMPAIGN_DIRS = (Path("content/campaigns/seed"), GENERATED_DIR)
+CAMPAIGN_DIRS = (SEED_DIR, GENERATED_DIR)
 
 
 def is_generated(path: Path) -> bool:
-    """Return True for a file an LLM wrote (it must play in the runner)."""
-    return GENERATED_DIR.resolve() in path.resolve().parents
+    """Return True unless ``path`` is a hand-written seed.
+
+    Only files under content/campaigns/seed/ may be played on this
+    machine; anything else might hold LLM-written code, so it plays in
+    the runner.
+    """
+    return SEED_DIR.resolve() not in path.resolve().parents
 
 
 def runner_player() -> CheckPlayer:

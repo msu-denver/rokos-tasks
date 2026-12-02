@@ -18,6 +18,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from http import HTTPStatus
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -32,9 +33,9 @@ V1_PATH = "/openai/v1"
 ERROR_SNIPPET = 300
 # The value CONFIRM_LIVE must hold before anything calls Azure.
 LIVE_CONFIRMATION = "yes"
-# Characters per token for the worst-case input estimate (real text runs
-# about 4; 3 over-estimates so a reservation is never too small).
-CHARS_PER_TOKEN = 3
+# Every token is at least one byte, so a prompt's UTF-8 size is a true
+# upper bound on its input tokens; this covers the chat formatting around it.
+MESSAGE_OVERHEAD_TOKENS = 100
 
 
 class _NoRedirects(urllib.request.HTTPRedirectHandler):
@@ -57,7 +58,7 @@ class LlmUnavailableError(LlmError):
 
 
 class LlmRefusedError(LlmUnavailableError):
-    """Azure answered with an HTTP error, so the call cost nothing."""
+    """Azure refused the call with a 4xx error, so it cost nothing."""
 
 
 class LlmReplyError(LlmError):
@@ -139,9 +140,9 @@ def _embedded_object(text: str) -> Any:
 
 
 def _estimated_input_tokens(request: LlmRequest) -> int:
-    """Return a generous estimate of a request's input tokens."""
+    """Return an upper bound on a request's input tokens."""
     text = request.system + request.user + json.dumps(request.schema)
-    return len(text) // CHARS_PER_TOKEN + 100
+    return len(text.encode()) + MESSAGE_OVERHEAD_TOKENS
 
 
 def chat_completions_url(endpoint: str) -> str:
@@ -260,9 +261,16 @@ class LiveLlmClient:
             # Redact before cutting, so no piece of the key survives.
             detail = error.read().decode(errors="replace")
             detail = detail.replace(self._api_key, "[key]")[:ERROR_SNIPPET]
-            raise LlmRefusedError(
-                f"Azure replied {error.code}: {detail}"
-            ) from error
+            message = f"Azure replied {error.code}: {detail}"
+            # A 4xx is refused before any work; a 5xx (a gateway timeout)
+            # may come after Azure did the work, so it keeps its charge.
+            if (
+                HTTPStatus.BAD_REQUEST
+                <= error.code
+                < (HTTPStatus.INTERNAL_SERVER_ERROR)
+            ):
+                raise LlmRefusedError(message) from error
+            raise LlmUnavailableError(message) from error
         except (urllib.error.URLError, OSError) as error:
             raise LlmUnavailableError(f"Azure unreachable: {error}") from error
         except json.JSONDecodeError as error:
@@ -393,6 +401,7 @@ class ReplayLlmClient:
 
         Raises:
             ReplayExhaustedError: If none is left or it's for another job.
+            LlmReplyError: If the recorded reply was unusable.
         """
         if not self._exchanges:
             raise ReplayExhaustedError("the replay file has no more replies")
@@ -402,6 +411,8 @@ class ReplayLlmClient:
                 f"expected a {request.purpose} call, the recording has "
                 f"{exchange['purpose']}"
             )
+        if "error" in exchange:
+            raise LlmReplyError(exchange["error"])
         return LlmReply(exchange["reply"])
 
 
@@ -423,23 +434,30 @@ class RecordingLlmClient:
         Returns:
             The inner client's reply.
         """
-        reply = self._inner.complete(request)
-        self._exchanges.append(
-            {
-                "role": request.role,
-                "purpose": request.purpose,
-                "prompt_sha256": hashlib.sha256(
-                    request.user.encode()
-                ).hexdigest(),
-                "reply": reply.data,
-            }
-        )
+        exchange: dict[str, Any] = {
+            "role": request.role,
+            "purpose": request.purpose,
+            "prompt_sha256": hashlib.sha256(request.user.encode()).hexdigest(),
+        }
+        try:
+            reply = self._inner.complete(request)
+        except LlmReplyError as error:
+            # Unusable replies are part of the sequence, so replay them too.
+            exchange["error"] = str(error)
+            self._save(exchange)
+            raise
+        exchange["reply"] = reply.data
+        self._save(exchange)
+        return reply
+
+    def _save(self, exchange: dict[str, Any]) -> None:
+        """Append ``exchange`` and rewrite the recording."""
+        self._exchanges.append(exchange)
         self._path.parent.mkdir(parents=True, exist_ok=True)
         self._path.write_text(
             json.dumps({"exchanges": self._exchanges}, indent=2) + "\n",
             encoding="utf-8",
         )
-        return reply
 
 
 def llm_mode(environ: Mapping[str, str] | None = None) -> str:
@@ -519,6 +537,10 @@ def _live_client(
     environ: Mapping[str, str],
 ) -> LiveLlmClient:
     """Return a live client, or say exactly what's missing."""
+    if llm_mode(environ) != "live":
+        raise LiveModeNotConfirmedError(
+            "live calls need LLM_MODE set to live in the environment"
+        )
     if environ.get("CONFIRM_LIVE") != LIVE_CONFIRMATION:
         raise LiveModeNotConfirmedError(
             "live mode spends real money: set CONFIRM_LIVE to "

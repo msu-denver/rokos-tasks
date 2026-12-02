@@ -275,9 +275,8 @@ def test_validate_plays_generated_files_in_the_runner(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Generated files validate through the runner; an outage says so."""
-    generated = validate_campaigns.GENERATED_DIR / "easy" / "x.json"
-    seed_file = tmp_path / "seed.json"
-    seed_file.write_text("{}")
+    generated = tmp_path / "x.json"
+    seed_file = validate_campaigns.SEED_DIR / "beginner" / "traffic_light.json"
     calls = []
 
     def fake_validate(path: Path, player: object = None) -> list[str]:
@@ -301,3 +300,11 @@ def test_validate_plays_generated_files_in_the_runner(
     assert "start it with `make runner`" in capsys.readouterr().out
     assert validate_campaigns.is_generated(generated)
     assert not validate_campaigns.is_generated(seed_file)
+
+
+def test_only_the_seed_folder_is_trusted(tmp_path: Path) -> None:
+    """Any folder but the hand-written seeds is loaded as generated."""
+    assert seed.source_of(seed.SEED_DIR) == "seed"
+    assert seed.source_of(seed.SEED_DIR / "medium") == "seed"
+    assert seed.source_of(seed.GENERATED_DIR) == "generated"
+    assert seed.source_of(tmp_path) == "generated"

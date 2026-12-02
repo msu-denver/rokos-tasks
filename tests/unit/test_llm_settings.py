@@ -244,3 +244,13 @@ def test_plan_schema_stage_fields() -> None:
         "check_plan",
     }
     assert stage["properties"]["input"]["enum"] == list(settings.INPUT_STYLES)
+
+
+@pytest.mark.parametrize("value", ["nan", "inf", "-1"])
+def test_budget_override_must_be_finite_dollars(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    """A NaN, infinite, or negative cap would never stop spending."""
+    monkeypatch.setenv("LLM_TOTAL_BUDGET_USD", value)
+    with pytest.raises(ConfigError, match="number of dollars"):
+        settings.load_llm_settings()

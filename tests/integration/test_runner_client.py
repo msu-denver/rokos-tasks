@@ -24,6 +24,7 @@ from src.business.runner_client import (
     WORST_CASE_SECONDS,
     CheckScriptBrokenError,
     RunnerClient,
+    RunnerRejectedError,
     RunnerUnavailableError,
 )
 from src.business.runner_transport import HttpRunnerTransport, RunnerTransport
@@ -256,3 +257,11 @@ def test_grade_reports_a_broken_check_script() -> None:
 def test_client_requires_a_connection() -> None:
     with pytest.raises(ValueError, match="base URL or transport"):
         RunnerClient()
+
+
+def test_a_bad_request_is_a_rejection() -> None:
+    """A 400 is the runner refusing the request, not an outage."""
+    transport = mock.Mock(spec=RunnerTransport)
+    transport.post.return_value = (400, b'{"error": "too big"}')
+    with pytest.raises(RunnerRejectedError, match="400"):
+        RunnerClient(transport=transport).grade("program", "check")

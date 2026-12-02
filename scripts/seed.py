@@ -45,6 +45,21 @@ SEED_DIR = Path("content/campaigns/seed")
 GENERATED_DIR = Path("content/campaigns/generated")
 
 
+def source_of(directory: Path) -> str:
+    """Return "seed" only for the hand-written seed folder.
+
+    Anything else might hold LLM-written code, so it's treated as
+    generated and played only in the runner.
+    """
+    seed_root = SEED_DIR.resolve()
+    folder = directory.resolve()
+    return (
+        "seed"
+        if folder == seed_root or seed_root in folder.parents
+        else ("generated")
+    )
+
+
 def player_for(source: str, directory: Path) -> CheckPlayer | None:
     """Return the runner-backed player for generated files, else None.
 
@@ -103,7 +118,7 @@ def seed_campaigns(
 def main(argv: list[str]) -> int:
     """Entry point for the seed CLI utility."""
     directories = (
-        [(Path(argv[1]), "seed")]
+        [(Path(argv[1]), source_of(Path(argv[1])))]
         if len(argv) > 1
         else [(SEED_DIR, "seed"), (GENERATED_DIR, "generated")]
     )

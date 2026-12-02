@@ -15,6 +15,7 @@ from src.business.campaigns.runner_player import RunnerCheckPlayer
 from src.business.runner_client import (
     CheckScriptBrokenError,
     RunnerClient,
+    RunnerRejectedError,
     RunnerUnavailableError,
 )
 
@@ -85,3 +86,15 @@ def test_failed_runs_are_campaign_problems(status: str, stderr: str) -> None:
     message = re.escape(f"the program failed: {status}. {stderr}")
     with pytest.raises(CheckRunError, match=f"^{message}$"):
         RunnerCheckPlayer(client).screens("program", ["input"])
+
+
+def test_a_refused_program_is_a_campaign_problem() -> None:
+    """A 400 (say, a program too big for the runner) rejects the stage."""
+    client = Mock(spec=RunnerClient)
+    client.grade.side_effect = RunnerRejectedError("runner replied 400")
+    client.run.side_effect = RunnerRejectedError("runner replied 400")
+    player = RunnerCheckPlayer(client)
+    with pytest.raises(CheckRunError, match="refused the program"):
+        player.grade("x" * 70_000, "check")
+    with pytest.raises(CheckRunError, match="refused the program"):
+        player.screens("x" * 70_000, [])

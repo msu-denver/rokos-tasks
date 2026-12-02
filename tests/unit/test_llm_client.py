@@ -36,6 +36,7 @@ from src.business.llm.client import (
     RecordingLlmClient,
     ReplayExhaustedError,
     ReplayLlmClient,
+    _estimated_input_tokens,
     build_llm_client,
     chat_completions_url,
     llm_mode,
@@ -57,7 +58,8 @@ AZURE_ENDPOINT = "AZURE_OPENAI_ENDPOINT"
 AZURE_KEY = "AZURE_OPENAI_API_KEY"
 _, REPLAY_MODE, COMMAND_MODE, LIVE_MODE = MODES
 ESTIMATED_INPUT_TOKENS = (
-    len(REQUEST.system + REQUEST.user + json.dumps(REQUEST.schema)) // 3 + 100
+    len((REQUEST.system + REQUEST.user + json.dumps(REQUEST.schema)).encode())
+    + 100
 )
 
 
@@ -536,13 +538,22 @@ def test_build_command_client(llm_settings: LlmSettings) -> None:
 @pytest.mark.parametrize(
     ("environ", "message"),
     [
-        ({}, "set CONFIRM_LIVE"),
+        ({}, "need LLM_MODE set to live"),
         (
-            {CONFIRM_LIVE: LIVE_CONFIRMATION},
+            {CONFIRM_LIVE: LIVE_CONFIRMATION, AZURE_ENDPOINT: ENDPOINT},
+            "need LLM_MODE set to live",
+        ),
+        ({LLM_MODE: LIVE_MODE}, "set CONFIRM_LIVE"),
+        (
+            {LLM_MODE: LIVE_MODE, CONFIRM_LIVE: LIVE_CONFIRMATION},
             "needs AZURE_OPENAI_ENDPOINT and AZURE_OPENAI_API_KEY",
         ),
         (
-            {CONFIRM_LIVE: LIVE_CONFIRMATION, AZURE_ENDPOINT: ENDPOINT},
+            {
+                LLM_MODE: LIVE_MODE,
+                CONFIRM_LIVE: LIVE_CONFIRMATION,
+                AZURE_ENDPOINT: ENDPOINT,
+            },
             "needs AZURE_OPENAI_ENDPOINT and AZURE_OPENAI_API_KEY",
         ),
     ],
@@ -567,6 +578,7 @@ def test_build_live_client(llm_settings: LlmSettings) -> None:
         ledger_factory,
         mode=LIVE_MODE,
         environ={
+            LLM_MODE: LIVE_MODE,
             CONFIRM_LIVE: LIVE_CONFIRMATION,
             AZURE_ENDPOINT: ENDPOINT,
             AZURE_KEY: DUMMY_KEY,
@@ -594,3 +606,35 @@ def test_default_live_opener_refuses_redirects(
         )
         is None
     )
+
+
+def test_server_error_keeps_the_reservation(
+    llm_settings: LlmSettings, live_dependencies: Mock
+) -> None:
+    """A 5xx may come after Azure did the work, so its charge stays."""
+    live_dependencies.open.side_effect = HTTPError(
+        ENDPOINT, 504, "Gateway Timeout", {}, io.BytesIO(b"late")
+    )
+    with pytest.raises(LlmUnavailableError) as caught:
+        _live(llm_settings, live_dependencies).complete(REQUEST)
+    assert not isinstance(caught.value, LlmRefusedError)
+    live_dependencies.release.assert_not_called()
+    live_dependencies.settle.assert_not_called()
+
+
+def test_estimate_is_an_upper_bound_for_dense_text() -> None:
+    """Multi-byte text still can't make the estimate fall short."""
+    dense = replace(REQUEST, user="\u732b" * 1000)
+    assert _estimated_input_tokens(dense) >= 3000
+
+
+def test_recording_replays_unusable_replies(tmp_path: Path) -> None:
+    """An unusable reply is recorded, and replay raises it in sequence."""
+    inner = Mock()
+    inner.complete.side_effect = LlmReplyError("no JSON")
+    path = tmp_path / "recording.json"
+    with pytest.raises(LlmReplyError):
+        RecordingLlmClient(inner, path).complete(REQUEST)
+
+    with pytest.raises(LlmReplyError, match="no JSON"):
+        ReplayLlmClient(path).complete(REQUEST)
