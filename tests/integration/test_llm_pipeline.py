@@ -45,6 +45,7 @@ from src.business.runner_client import RunnerClient
 from src.data.repositories.campaign_repository import CampaignRepository
 from src.data.repositories.llm_usage_repository import LlmUsageRepository
 from src.data.repositories.run_repository import RunRepository
+from tests.conftest import requires_host_play
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "llm"
 
@@ -309,3 +310,51 @@ def test_generated_code_only_runs_in_the_runner() -> None:
         text = source.read_text()
         for forbidden in ("TrustedSeedPlayer", "run_check", "exec(", "eval("):
             assert forbidden not in text, (source.name, forbidden)
+
+
+def campaign_from_recording(name: str) -> dict:
+    """Assemble the campaign a recording describes."""
+    exchanges = recording(name)["exchanges"]
+    plan = exchanges[0]["reply"]
+    builds = [
+        item["reply"] for item in exchanges if item["purpose"] == "build"
+    ]
+    return {
+        "title": plan["title"],
+        "difficulty": name.split("_")[0],
+        "stages": [
+            {
+                "stage": planned["stage"],
+                "prompt": planned["prompt"],
+                "input": planned["input"],
+                "check_script": build["check_script"],
+                "reference_program": build["reference_program"],
+                "broken_program": build["broken_program"],
+            }
+            for planned, build in zip(plan["stages"], builds, strict=True)
+        ],
+    }
+
+
+@requires_host_play
+def test_committed_generated_file_loads_as_generated(
+    tmp_path: Path, db_session: Session
+) -> None:
+    """Reviewed, committed generated files load like seeds.
+
+    Purpose: `make seed` loads content/campaigns/generated/ with source
+    "generated", validating each file like a seed.
+    Expected: the campaign is stored as generated and validated.
+    """
+    folder = tmp_path / "beginner"
+    folder.mkdir()
+    campaign = campaign_from_recording("beginner_accepted")
+    (folder / "gen-etch-a-sketch-0001.json").write_text(json.dumps(campaign))
+    repo = CampaignRepository(db_session)
+
+    loaded = SeedLoader(repo).load_directory(tmp_path, "generated")
+
+    assert [item.slug for item in loaded] == [
+        "beginner/gen-etch-a-sketch-0001"
+    ]
+    assert (loaded[0].source, loaded[0].status) == ("generated", "validated")

@@ -26,6 +26,8 @@ from src.business.llm.schemas import (
 from src.business.llm.settings import GenerationSettings
 
 PROGRAM_FIELDS = ("check_script", "reference_program", "broken_program")
+# Tries the solver gets when its reply has no usable program.
+SOLVER_ATTEMPTS = 2
 
 
 class CampaignRejectedError(Exception):
@@ -246,16 +248,23 @@ class CampaignGenerator:
             return {**dict.fromkeys(PROGRAM_FIELDS, ""), "error": str(error)}
 
     def _solve(self, prompt: str, previous: _Stage | None) -> str | None:
-        """Return the solver's program, or None if its reply was unusable."""
+        """Return the solver's program, or None if it never gave one.
+
+        An unusable solver reply isn't the generator's fault, so the solver
+        gets another try before the stage counts as failed.
+        """
         message = self._prompts.solver(
             prompt, previous.solver_program if previous else None
         )
-        try:
-            reply = self._ask("solver", "solver", message, SOLVER_SCHEMA)
-        except LlmReplyError:
-            return None
-        program = reply.get("program")
-        return program if isinstance(program, str) and program else None
+        for _ in range(SOLVER_ATTEMPTS):
+            try:
+                reply = self._ask("solver", "solver", message, SOLVER_SCHEMA)
+            except LlmReplyError:
+                continue
+            program = reply.get("program")
+            if isinstance(program, str) and program.strip():
+                return program
+        return None
 
     def _problems(
         self,
@@ -266,14 +275,15 @@ class CampaignGenerator:
         """Return everything wrong with a stage, our validator deciding."""
         if stage.get("error"):
             return [f"the reply wasn't usable: {stage.pop('error')}"]
-        if solver is None:
-            return ["the independent solver's reply had no program"]
-        return CampaignValidator.stage_problems(
+        problems = CampaignValidator.stage_problems(
             _stage_record(stage),
             previous["reference_program"] if previous else None,
             player=self._player,
             solver_program=solver,
         )
+        if solver is None and not problems:
+            problems = ["the independent solver never gave a program"]
+        return problems
 
 
 def _programs(reply: dict[str, Any]) -> dict[str, Any]:
