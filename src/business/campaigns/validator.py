@@ -150,9 +150,10 @@ def _describe(verdict: dict) -> str:
 def _elapsed(verdict: dict, started: float) -> float:
     """Return how long a grade took.
 
-    A runner-backed player reports the runner's own time, so the budget
-    doesn't count reaching the runner from the host (``docker compose
-    exec`` alone takes about half a second).
+    The runner reports how long the programs ran, timed from launch after
+    it acquired its sandbox slots, so neither its queue nor reaching it
+    (``docker compose exec`` takes about half a second) counts against the
+    budget. Without that report, it's the wall-clock time of the grade.
     """
     reported = verdict.get("elapsed_seconds")
     if isinstance(reported, int | float) and not isinstance(reported, bool):

@@ -17,5 +17,5 @@ Rules:
 - The check stops at the first broken rule. The `rule` text is shown to the player, so write it as a short, plain restatement of the prompt ("Pressing q must move only the left paddle up one row."), never as code or a hint at the answer.
 - Test behaviour, never one exact layout the prompt doesn't fix. Anything the prompt leaves to the player (where something starts, a random serve, its speed) must be read from the screen and tracked, not assumed.
 - Model the expected state yourself and compare it with each screen. When the program is random (for example where food appears), read the random part from the screen and steer from there.
-- A check plays the program once, so it can only see one way a game ends. Test one ending per stage and leave other endings to other stages.
+- A check plays the program once, so it can only see one way a game ends, and a program that reads one input and exits can only be tested with one input. Prefer stage designs that keep reading input, so one run can test every rule (every reply, every edge case). Test one ending per stage and leave other endings to other stages.
 - Never require something the prompt doesn't say. The solver will follow the prompt, not your check.

@@ -12,6 +12,8 @@ What this tier means: {{ gen.guidance | trim }}
 
 Baseline per stage (a guide, not a rule; difficulty is brain power as much as code length): about {{ gen.new_lines_per_stage }} new lines of player code and {{ gen.rules_per_stage }} rules the check enforces.
 
+**Time is the hard limit.** The player has {{ tier.minutes_per_stage }} minutes per stage, starting from their own previous program, with no hints. A competent {{ tier.label }} player must be able to read the prompt, write the change, and test it in about half that time. If a mechanic needs more than that (a parser, cycle detection, a search algorithm) it belongs on a harder tier: leave it out or split it across stages.
+
 Allowed input styles for this tier: {{ gen.input_styles | join(", ") }}. Use no other.
 
 {% include "_contract.md" %}
@@ -31,4 +33,4 @@ Allowed input styles for this tier: {{ gen.input_styles | join(", ") }}. Use no 
   - `prompt`: the stage prompt, in the Overlord's voice, stating every rule exactly.
   - `check_plan`: two to four plain sentences for the engineer who writes the check script: what the check sends, what it reads, and which rules it tests. This is never shown to the player.
 
-Plan the whole arc first. Stage 1 is small (often static, with input style `none`). Each later stage adds one clear mechanic that a check can test through the screen alone. Make sure every stage can be tested deterministically even if the player's program uses randomness the prompt allows.
+Plan the whole arc first. Stage 1 is small (often static, with input style `none`). Each later stage adds one clear mechanic that a check can test through the screen alone. A stage that reads input should keep reading it (a loop) whenever that lets one run of the check test every rule; a stage that reads one line and exits can only be tested with one line. Make sure every stage can be tested deterministically even if the player's program uses randomness the prompt allows.
