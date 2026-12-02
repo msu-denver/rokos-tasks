@@ -13,14 +13,35 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from src.business.campaigns.check_runner import (  # noqa: E402
+    CheckPlayer,
     host_play_supported,
 )
-from src.business.campaigns.validator import CampaignValidator  # noqa: E402
-
-CAMPAIGN_DIRS = (
-    Path("content/campaigns/seed"),
-    Path("content/campaigns/generated"),
+from src.business.campaigns.runner_player import (  # noqa: E402
+    RunnerCheckPlayer,
 )
+from src.business.campaigns.validator import CampaignValidator  # noqa: E402
+from src.business.runner_client import (  # noqa: E402
+    RunnerClient,
+    RunnerUnavailableError,
+)
+from src.business.runner_transport import (  # noqa: E402
+    default_runner_transport,
+)
+
+GENERATED_DIR = Path("content/campaigns/generated")
+CAMPAIGN_DIRS = (Path("content/campaigns/seed"), GENERATED_DIR)
+
+
+def is_generated(path: Path) -> bool:
+    """Return True for a file an LLM wrote (it must play in the runner)."""
+    return GENERATED_DIR.resolve() in path.resolve().parents
+
+
+def runner_player() -> CheckPlayer:
+    """Return a player that runs every program in the runner sandbox."""
+    return RunnerCheckPlayer(
+        RunnerClient(transport=default_runner_transport())
+    )
 
 
 def validate_all_campaigns(paths: list[Path]) -> int:
@@ -37,10 +58,20 @@ def validate_all_campaigns(paths: list[Path]) -> int:
         return 0
 
     all_errors: list[str] = []
+    player = None
     for file_path in paths:
-        errors = CampaignValidator.validate_file(file_path)
-        if errors:
-            all_errors.extend(errors)
+        if is_generated(file_path):
+            player = player or runner_player()
+            try:
+                errors = CampaignValidator.validate_file(file_path, player)
+            except RunnerUnavailableError as error:
+                errors = [
+                    f"[{file_path}] Generated campaigns are validated in the "
+                    f"runner; start it with `make runner` ({error})."
+                ]
+        else:
+            errors = CampaignValidator.validate_file(file_path)
+        all_errors.extend(errors)
 
     if all_errors:
         print(f"Validation failed with {len(all_errors)} error(s):")

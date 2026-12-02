@@ -202,6 +202,19 @@ def load_generation_settings() -> GenerationSettings:
     where_pool = f"{GENERATION_CONFIG} [pool]"
     for style in INPUT_STYLES:
         require(examples, style, str, f"{GENERATION_CONFIG} [examples]")
+    for table, keys, where in (
+        (
+            pipeline,
+            ("stage_retries", "plan_retries", "avoid_recent"),
+            where_pipeline,
+        ),
+        (pool, ("fresh_per_tier", "max_attempts_per_pass"), where_pool),
+    ):
+        for key in keys:
+            if require(table, key, int, where) < 0:
+                raise ConfigError(f"{where}: '{key}' can't be negative")
+    if require(pool, "interval_seconds", int, where_pool) <= 0:
+        raise ConfigError(f"{where_pool}: 'interval_seconds' must be above 0")
     return GenerationSettings(
         stage_retries=require(pipeline, "stage_retries", int, where_pipeline),
         plan_retries=require(pipeline, "plan_retries", int, where_pipeline),

@@ -59,7 +59,8 @@ seed: db
 	$(PYTHON) scripts/seed.py
 
 ## Validate every committed campaign file (seeds and generated).
-validate-campaigns:
+## Generated campaigns play in the runner, so it starts first.
+validate-campaigns: runner
 	$(PYTHON) scripts/validate_campaigns.py
 
 ## ---- LLM (US11). Settings: config/llm.toml and config/README.md. ----

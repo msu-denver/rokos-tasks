@@ -32,6 +32,20 @@ V1_PATH = "/openai/v1"
 ERROR_SNIPPET = 300
 # The value CONFIRM_LIVE must hold before anything calls Azure.
 LIVE_CONFIRMATION = "yes"
+# Characters per token for the worst-case input estimate (real text runs
+# about 4; 3 over-estimates so a reservation is never too small).
+CHARS_PER_TOKEN = 3
+
+
+class _NoRedirects(urllib.request.HTTPRedirectHandler):
+    """Refuse redirects, so the API key is never sent to another host."""
+
+    def redirect_request(self, *_: Any) -> None:
+        """Return None: urllib then raises the 3xx as an HTTPError."""
+        return None
+
+
+_OPEN_WITHOUT_REDIRECTS = urllib.request.build_opener(_NoRedirects()).open
 
 
 class LlmError(Exception):
@@ -40,6 +54,10 @@ class LlmError(Exception):
 
 class LlmUnavailableError(LlmError):
     """The model couldn't answer (network, HTTP error, timeout, command)."""
+
+
+class LlmRefusedError(LlmUnavailableError):
+    """Azure answered with an HTTP error, so the call cost nothing."""
 
 
 class LlmReplyError(LlmError):
@@ -120,6 +138,12 @@ def _embedded_object(text: str) -> Any:
         raise LlmReplyError(f"the reply wasn't valid JSON: {error}") from error
 
 
+def _estimated_input_tokens(request: LlmRequest) -> int:
+    """Return a generous estimate of a request's input tokens."""
+    text = request.system + request.user + json.dumps(request.schema)
+    return len(text) // CHARS_PER_TOKEN + 100
+
+
 def chat_completions_url(endpoint: str) -> str:
     """Return the v1 chat completions URL for an Azure endpoint.
 
@@ -152,7 +176,7 @@ class LiveLlmClient:
         api_key: str,
         settings: LlmSettings,
         ledger: BudgetLedger,
-        opener: Callable[..., Any] = urllib.request.urlopen,
+        opener: Callable[..., Any] = _OPEN_WITHOUT_REDIRECTS,
     ) -> None:
         """Call ``endpoint`` with ``api_key``, within ``ledger``'s caps."""
         self._url = chat_completions_url(endpoint)
@@ -162,7 +186,7 @@ class LiveLlmClient:
         self._open = opener
 
     def complete(self, request: LlmRequest) -> LlmReply:
-        """Send one request after the ledger allows it, and record it.
+        """Reserve the call's worst case, send it, and settle the cost.
 
         Args:
             request: The call to make.
@@ -171,17 +195,29 @@ class LiveLlmClient:
             The parsed reply and its usage.
 
         Raises:
-            BudgetExceededError: If a cap is reached (nothing is sent).
+            BudgetExceededError: If the worst case would cross a cap
+                (nothing is sent).
             UnknownModelPriceError: If the role's model has no price.
             LlmUnavailableError: If Azure can't be reached or errors.
             LlmReplyError: If the reply is cut off, refused, or not JSON.
         """
         role = self._settings.role(request.role)
-        self._ledger.ensure_room(role.model)
-        reply = self._post(self._body(request, role))
+        worst = Usage(
+            model=role.model,
+            tokens_in=_estimated_input_tokens(request),
+            tokens_out=role.max_output_tokens,
+        )
+        reservation = self._ledger.reserve(worst, request.purpose)
+        try:
+            reply = self._post(self._body(request, role))
+        except LlmRefusedError:
+            self._ledger.release(reservation)
+            raise
+        # On a timeout the reservation stays: Azure may have charged it.
         usage = self._usage(reply, role.model)
-        self._ledger.record(usage, request.purpose)
-        return LlmReply(self._content(reply), usage)
+        if usage is not None:
+            self._ledger.settle(reservation, usage)
+        return LlmReply(self._content(reply), usage or worst)
 
     @staticmethod
     def _body(request: LlmRequest, role: RoleSettings) -> dict[str, Any]:
@@ -221,10 +257,10 @@ class LiveLlmClient:
             ) as response:
                 return json.loads(response.read())
         except urllib.error.HTTPError as error:
-            detail = error.read()[:ERROR_SNIPPET].decode(errors="replace")
-            # Never repeat the key, even if Azure echoes it back.
-            detail = detail.replace(self._api_key, "[key]")
-            raise LlmUnavailableError(
+            # Redact before cutting, so no piece of the key survives.
+            detail = error.read().decode(errors="replace")
+            detail = detail.replace(self._api_key, "[key]")[:ERROR_SNIPPET]
+            raise LlmRefusedError(
                 f"Azure replied {error.code}: {detail}"
             ) from error
         except (urllib.error.URLError, OSError) as error:
@@ -233,13 +269,15 @@ class LiveLlmClient:
             raise LlmUnavailableError("Azure sent invalid JSON") from error
 
     @staticmethod
-    def _usage(reply: dict[str, Any], model: str) -> Usage:
-        """Return the token usage Azure reported."""
-        usage = reply.get("usage") or {}
+    def _usage(reply: dict[str, Any], model: str) -> Usage | None:
+        """Return the token usage Azure reported, or None if it didn't."""
+        usage = reply.get("usage")
+        if not isinstance(usage, dict) or "prompt_tokens" not in usage:
+            return None
         details = usage.get("prompt_tokens_details") or {}
         return Usage(
             model=model,
-            tokens_in=int(usage.get("prompt_tokens", 0)),
+            tokens_in=int(usage["prompt_tokens"]),
             tokens_out=int(usage.get("completion_tokens", 0)),
             cached_tokens_in=int(details.get("cached_tokens") or 0),
         )
@@ -455,6 +493,8 @@ def build_llm_client(
     """
     environ = os.environ if environ is None else environ
     mode = mode or llm_mode(environ)
+    if mode not in MODES:
+        raise ConfigError(f"unknown LLM mode {mode!r}")
     if mode == "fake":
         raise GenerationDisabledError(
             "LLM_MODE is fake, so no campaigns are generated"

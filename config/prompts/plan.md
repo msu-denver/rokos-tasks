@@ -18,6 +18,8 @@ Allowed input styles for this tier: {{ gen.input_styles | join(", ") }}. Use no 
 
 {% include "_voice.md" %}
 
+{% include "_check_api.md" %}
+
 {% include "_checks.md" %}
 
 ## What to return

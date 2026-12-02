@@ -7,6 +7,7 @@ Author(s): Tyler Black
 
 import http.client
 import json
+import os
 import subprocess
 import time
 import urllib.error
@@ -138,12 +139,34 @@ class ComposeExecRunnerTransport:
             if type(status) is not int or not isinstance(body, str):
                 raise TypeError
             elapsed = reply.get("elapsed")
-            self.last_elapsed = (
-                float(elapsed) if isinstance(elapsed, int | float) else None
+            is_number = isinstance(elapsed, int | float) and not isinstance(
+                elapsed, bool
             )
+            self.last_elapsed = float(elapsed) if is_number else None
             # Latin-1 round-trips every byte through the JSON wrapper.
             return status, body.encode("latin-1")
         except (ValueError, KeyError, TypeError) as error:
             raise RunnerUnavailableError(
                 "invalid reply from docker compose exec"
             ) from error
+
+
+def default_runner_transport(
+    timeout: float = EXEC_TIMEOUT_SECONDS,
+) -> RunnerTransport:
+    """Return the way to reach the runner from wherever this runs.
+
+    Inside Compose (the web container), RUNNER_URL is set and the runner is
+    reached over HTTP. On the host it isn't, so requests go through
+    ``docker compose exec`` into the runner container.
+
+    Args:
+        timeout: Seconds to allow one request.
+
+    Returns:
+        The transport.
+    """
+    url = os.getenv("RUNNER_URL")
+    if url:
+        return HttpRunnerTransport(url, timeout)
+    return ComposeExecRunnerTransport(timeout=timeout)

@@ -197,14 +197,19 @@ class CampaignValidator:
         return cls._schema
 
     @classmethod
-    def validate_file(cls, path: Path | str) -> list[str]:
-        """Validate a trusted campaign JSON file on disk.
+    def validate_file(
+        cls, path: Path | str, player: CheckPlayer | None = None
+    ) -> list[str]:
+        """Validate a campaign JSON file on disk.
 
-        On a machine that can't play programs (Windows), only the checks
-        that don't play anything run; Linux CI runs the rest.
+        A hand-written seed is played locally (on Windows, which can't play
+        programs, only the checks that don't play anything run; Linux CI
+        runs the rest). An LLM-written file must pass a runner-backed
+        ``player``.
 
         Args:
-            path: Path to the JSON file (a hand-written seed).
+            path: Path to the JSON file.
+            player: Plays the programs instead of the local player.
 
         Returns:
             List of error messages, or an empty list if valid.
@@ -216,10 +221,12 @@ class CampaignValidator:
             data = json.loads(file_path.read_text(encoding="utf-8"))
         except json.JSONDecodeError as exc:
             return [f"[{file_path}] Invalid JSON: {exc}"]
-        if not host_play_supported():
+        if player is None and not host_play_supported():
             return cls.validate_structure(data, filename=str(file_path))
         return cls.validate(
-            data, filename=str(file_path), player=TrustedSeedPlayer()
+            data,
+            filename=str(file_path),
+            player=player or TrustedSeedPlayer(),
         )
 
     @classmethod

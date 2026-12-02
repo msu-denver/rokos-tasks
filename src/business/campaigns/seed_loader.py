@@ -1,10 +1,11 @@
 """
 File: seed_loader.py
 Description: Validates and loads campaign files into the database: the
-    hand-written seeds and the generated campaigns a human reviewed and
-    committed (content/campaigns/generated/). Only committed, reviewed
-    files may use the local validation player; campaigns fresh from the
-    LLM are validated in the runner first and stored with save_validated.
+    hand-written seeds and the generated campaigns committed under
+    content/campaigns/generated/. Only hand-written seeds may use the local
+    validation player; anything an LLM wrote is validated in the runner
+    (pass a runner-backed player), and campaigns fresh from the pipeline
+    are stored with save_validated after the runner accepted them.
 Author(s): Tyler Black, Steph Rivera
 """
 
@@ -39,9 +40,9 @@ class UntrustedCampaignError(ValueError):
     """An untrusted campaign was loaded without a runner-backed player."""
 
 
-# Committed files are reviewed by a human before they're merged, so they
-# may be validated locally like the hand-written seeds.
-TRUSTED_FILE_SOURCES = ("seed", "generated")
+# Only hand-written seeds may be played on the host. LLM-written code runs
+# only in the runner sandbox (US11 AC6), even after a human reviewed it.
+TRUSTED_FILE_SOURCES = ("seed",)
 
 
 class SeedLoader:
@@ -140,7 +141,12 @@ class SeedLoader:
 
         return self._repo.upsert(campaign)
 
-    def load_file(self, path: Path | str, source: str = "seed") -> Campaign:
+    def load_file(
+        self,
+        path: Path | str,
+        source: str = "seed",
+        player: CheckPlayer | None = None,
+    ) -> Campaign:
         """Load a single campaign JSON file into the database.
 
         The slug is generated as '<tier>/<file stem>'
@@ -149,6 +155,7 @@ class SeedLoader:
         Args:
             path: Path to the campaign JSON file.
             source: ``"seed"`` or ``"generated"`` (a committed file).
+            player: Plays the programs; required for generated files.
 
         Returns:
             The persisted Campaign instance.
@@ -161,16 +168,22 @@ class SeedLoader:
             if isinstance(difficulty, str):
                 tier = difficulty
         slug = f"{tier}/{file_path.stem}"
-        return self.load_campaign_data(data, slug=slug, source=source)
+        return self.load_campaign_data(
+            data, slug=slug, source=source, player=player
+        )
 
     def load_directory(
-        self, directory: Path | str, source: str = "seed"
+        self,
+        directory: Path | str,
+        source: str = "seed",
+        player: CheckPlayer | None = None,
     ) -> list[Campaign]:
         """Find and load all campaign JSON files under directory recursively.
 
         Args:
             directory: Root directory to search for campaign JSON files.
             source: ``"seed"`` or ``"generated"`` for every file found.
+            player: Plays the programs; required for generated files.
 
         Returns:
             List of successfully loaded Campaign instances.
@@ -182,5 +195,5 @@ class SeedLoader:
         for path in sorted(root.rglob("*.json")):
             if path.name == "schema.json":
                 continue
-            loaded.append(self.load_file(path, source))
+            loaded.append(self.load_file(path, source, player))
         return loaded

@@ -24,10 +24,13 @@ from src.business.llm.schemas import (
     SOLVER_SCHEMA,
 )
 from src.business.llm.settings import GenerationSettings
+from src.runner.limits import PRODUCTION_LIMITS
 
 PROGRAM_FIELDS = ("check_script", "reference_program", "broken_program")
 # Tries the solver gets when its reply has no usable program.
 SOLVER_ATTEMPTS = 2
+# Campaign titles are stored in a 255-character column; keep them short.
+MAX_TITLE_CHARS = 80
 
 
 class CampaignRejectedError(Exception):
@@ -112,13 +115,18 @@ class CampaignGenerator:
         return result
 
     def _ask(
-        self, role: str, purpose: str, user: str, schema: dict[str, Any]
+        self,
+        role: str,
+        purpose: str,
+        user: str,
+        schema: dict[str, Any],
+        system: str | None = None,
     ) -> dict[str, Any]:
         """Make one call and return its JSON reply."""
         request = LlmRequest(
             role=role,
             purpose=purpose,
-            system=self._prompts.system(),
+            system=system or self._prompts.system(),
             user=user,
             schema_name=purpose,
             schema=schema,
@@ -148,8 +156,11 @@ class CampaignGenerator:
     ) -> list[str]:
         """Return how ``plan`` breaks the tier's rules."""
         stages = plan.get("stages")
-        if not isinstance(plan.get("title"), str) or not plan["title"]:
+        title = plan.get("title")
+        if not isinstance(title, str) or not title.strip():
             return ["the plan needs a title"]
+        if len(title) > MAX_TITLE_CHARS:
+            return [f"the title must be at most {MAX_TITLE_CHARS} characters"]
         if not isinstance(stages, list) or len(stages) != tier.stages:
             return [
                 f"a {tier.label} campaign has exactly {tier.stages} stages"
@@ -258,7 +269,13 @@ class CampaignGenerator:
         )
         for _ in range(SOLVER_ATTEMPTS):
             try:
-                reply = self._ask("solver", "solver", message, SOLVER_SCHEMA)
+                reply = self._ask(
+                    "solver",
+                    "solver",
+                    message,
+                    SOLVER_SCHEMA,
+                    system=self._prompts.solver_system(),
+                )
             except LlmReplyError:
                 continue
             program = reply.get("program")
@@ -275,6 +292,9 @@ class CampaignGenerator:
         """Return everything wrong with a stage, our validator deciding."""
         if stage.get("error"):
             return [f"the reply wasn't usable: {stage.pop('error')}"]
+        too_big = _oversized(stage, solver)
+        if too_big:
+            return too_big
         problems = CampaignValidator.stage_problems(
             _stage_record(stage),
             previous["reference_program"] if previous else None,
@@ -300,6 +320,25 @@ def _programs(reply: dict[str, Any]) -> dict[str, Any]:
     if missing:
         raise LlmReplyError(f"missing {', '.join(missing)}")
     return {name: reply[name] for name in PROGRAM_FIELDS}
+
+
+def _oversized(stage: dict[str, Any], solver: str | None) -> list[str]:
+    """Return a problem for each program the runner would refuse as too big.
+
+    The runner rejects oversized code as a bad request, which would look
+    like a runner outage and stop generation, so it's caught here first.
+    """
+    programs = {
+        "reference_program": stage["reference_program"],
+        "broken_program": stage["broken_program"],
+        "the solver's program": solver or "",
+    }
+    limit = PRODUCTION_LIMITS.code_bytes
+    return [
+        f"{name} is larger than {limit} bytes"
+        for name, code in programs.items()
+        if len(code.encode()) > limit
+    ]
 
 
 def _stage_record(stage: dict[str, Any]) -> dict[str, Any]:

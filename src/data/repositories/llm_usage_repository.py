@@ -7,10 +7,14 @@ Author(s): Tyler Black
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 
 from src.data.models.llm_usage import LlmUsageRecord
 from src.data.repositories.base_repository import BaseRepository
+
+# Any fixed number: every process that spends takes this Postgres advisory
+# lock, so two can't both read the same balance and both spend it.
+LEDGER_LOCK_KEY = 31_11_2026
 
 
 class LlmUsageRepository(BaseRepository[LlmUsageRecord]):
@@ -71,3 +75,30 @@ class LlmUsageRepository(BaseRepository[LlmUsageRecord]):
                 stmt
             )
         ]
+
+    def lock_ledger(self) -> None:
+        """Hold the ledger lock until this transaction commits or rolls back.
+
+        A spender checks the balance and writes its reservation inside the
+        lock, so concurrent processes see each other's reservations.
+        """
+        self._session.execute(
+            text("SELECT pg_advisory_xact_lock(:key)"),
+            {"key": LEDGER_LOCK_KEY},
+        )
+
+    def settle(
+        self,
+        record: LlmUsageRecord,
+        tokens_in: int,
+        cached_tokens_in: int,
+        tokens_out: int,
+        cost_usd: float,
+    ) -> LlmUsageRecord:
+        """Replace a reservation's estimate with what the call really used."""
+        record.tokens_in = tokens_in
+        record.cached_tokens_in = cached_tokens_in
+        record.tokens_out = tokens_out
+        record.cost_usd = Decimal(str(cost_usd))
+        self._session.flush()
+        return record

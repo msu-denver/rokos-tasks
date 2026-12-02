@@ -1,6 +1,11 @@
 """
 File: budget.py
 Description: Prices LLM usage and enforces total and daily spend limits.
+    Each live call first reserves its worst-case cost under a database
+    lock, so no call can cross a cap and two processes can't both spend
+    the same balance; the reservation is then settled to the real usage,
+    released when Azure clearly charged nothing, or kept as the charge
+    when the outcome is unknown.
 Author(s): Tyler Black
 """
 
@@ -12,6 +17,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from src.data.models.llm_usage import LlmUsageRecord
     from src.data.repositories.llm_usage_repository import LlmUsageRepository
 
 
@@ -89,26 +95,40 @@ class BudgetLedger:
             + usage.tokens_out * price.output_per_million
         ) / 1_000_000
 
-    def ensure_room(self, model: str) -> None:
-        """Reject unpriced models or calls at or above either spend cap."""
-        self._price_for(model)
-        total = self._usage.total_spent()
-        if total >= self._total_cap_usd:
-            raise BudgetExceededError(
-                f"Total cap reached: ${total:g} spent of "
-                f"${self._total_cap_usd:g}."
-            )
-        today = self._spent_today()
-        if today >= self._daily_cap_usd:
-            raise BudgetExceededError(
-                f"Daily cap reached: ${today:g} spent of "
-                f"${self._daily_cap_usd:g}."
-            )
+    def remaining(self) -> tuple[float, float]:
+        """Return nonnegative total and daily USD balances, respectively."""
+        return (
+            max(0.0, self._total_cap_usd - self._usage.total_spent()),
+            max(0.0, self._daily_cap_usd - self._spent_today()),
+        )
 
-    def record(self, usage: Usage, purpose: str) -> float:
-        """Record and commit one call's usage and return its USD cost."""
+    def reserve(self, usage: Usage, purpose: str) -> LlmUsageRecord:
+        """Reserve the worst-case cost of one call before it's sent.
+
+        ``usage`` is the most the call could use: its estimated input and
+        its full ``max_output_tokens``. The reservation is committed at
+        once, inside the ledger lock, so it counts against both caps for
+        every other process until it's settled.
+
+        Args:
+            usage: The call's worst-case usage.
+            purpose: The job, for example ``"build"``.
+
+        Returns:
+            The reservation row, for ``settle`` or ``release``.
+
+        Raises:
+            UnknownModelPriceError: If the model has no price.
+            BudgetExceededError: If the worst case would cross a cap.
+        """
         cost = self.cost_of(usage)
-        self._usage.record(
+        self._usage.lock_ledger()
+        try:
+            self._check_room(cost)
+        except BudgetExceededError:
+            self._usage.rollback()
+            raise
+        record = self._usage.record(
             model=usage.model,
             purpose=purpose,
             tokens_in=usage.tokens_in,
@@ -117,11 +137,41 @@ class BudgetLedger:
             cost_usd=cost,
         )
         self._usage.commit()
+        return record
+
+    def settle(self, reservation: LlmUsageRecord, usage: Usage) -> float:
+        """Replace a reservation with the call's real usage and cost.
+
+        Returns:
+            The real cost in USD.
+        """
+        cost = self.cost_of(usage)
+        self._usage.settle(
+            reservation,
+            usage.tokens_in,
+            usage.cached_tokens_in,
+            usage.tokens_out,
+            cost,
+        )
+        self._usage.commit()
         return cost
 
-    def remaining(self) -> tuple[float, float]:
-        """Return nonnegative total and daily USD balances, respectively."""
-        return (
-            max(0.0, self._total_cap_usd - self._usage.total_spent()),
-            max(0.0, self._daily_cap_usd - self._spent_today()),
-        )
+    def release(self, reservation: LlmUsageRecord) -> None:
+        """Cancel a reservation for a call Azure refused (nothing charged)."""
+        self._usage.settle(reservation, 0, 0, 0, 0.0)
+        self._usage.commit()
+
+    def _check_room(self, cost: float) -> None:
+        """Raise unless ``cost`` fits under both caps."""
+        total = self._usage.total_spent()
+        if total + cost > self._total_cap_usd:
+            raise BudgetExceededError(
+                f"Total cap: ${total:.4f} spent, this call could cost "
+                f"${cost:.4f}, cap ${self._total_cap_usd:g}."
+            )
+        today = self._spent_today()
+        if today + cost > self._daily_cap_usd:
+            raise BudgetExceededError(
+                f"Daily cap: ${today:.4f} spent today, this call could cost "
+                f"${cost:.4f}, cap ${self._daily_cap_usd:g}."
+            )

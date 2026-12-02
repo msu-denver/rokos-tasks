@@ -50,6 +50,10 @@ class PromptBuilder:
         """Return the generator's system message."""
         return self._render("system.md")
 
+    def solver_system(self) -> str:
+        """Return the solver's system message (it plays a human player)."""
+        return self._render("solver_system.md")
+
     def plan(self, tier: Difficulty, topic: str) -> str:
         """Return the plan call's message for one campaign."""
         return self._render(

@@ -17,6 +17,8 @@ _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
+from sqlalchemy.exc import SQLAlchemyError  # noqa: E402
+
 from src.business.config_files import ConfigError  # noqa: E402
 from src.business.llm.budget import BudgetExceededError  # noqa: E402
 from src.business.llm.client import LlmError, llm_mode  # noqa: E402
@@ -41,7 +43,12 @@ def run_pass(runner_url: str) -> None:
         logger.info("pass done: %d of %d accepted", accepted, len(results))
     except BudgetExceededError as error:
         logger.warning("budget cap reached, waiting: %s", error)
-    except (ConfigError, LlmError, RunnerUnavailableError) as error:
+    except (
+        ConfigError,
+        LlmError,
+        RunnerUnavailableError,
+        SQLAlchemyError,
+    ) as error:
         logger.error("pass stopped: %s", error)
     finally:
         db.remove()

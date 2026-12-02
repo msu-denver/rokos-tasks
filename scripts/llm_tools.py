@@ -21,6 +21,7 @@ from src.business.llm.client import (  # noqa: E402
     LlmError,
     LlmRequest,
     build_llm_client,
+    llm_mode,
 )
 from src.business.llm.schemas import SMOKE_SCHEMA  # noqa: E402
 from src.business.llm.settings import load_llm_settings  # noqa: E402
@@ -45,10 +46,11 @@ SMOKE_REQUEST = LlmRequest(
 
 def smoke() -> int:
     """Make one tiny live call and print what it cost."""
+    if llm_mode() != "live":
+        print("make llm-smoke runs only with LLM_MODE live.", file=sys.stderr)
+        return 1
     settings = load_llm_settings()
-    client = build_llm_client(
-        settings, lambda: build_budget_ledger(settings), mode="live"
-    )
+    client = build_llm_client(settings, lambda: build_budget_ledger(settings))
     reply = client.complete(SMOKE_REQUEST)
     cost = build_budget_ledger(settings).cost_of(reply.usage)
     print(f"Azure replied {reply.data}. That call cost ${cost:.6f}.")
