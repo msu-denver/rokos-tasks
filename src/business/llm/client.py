@@ -95,18 +95,29 @@ def parse_json_reply(text: str) -> dict[str, Any]:
         The parsed object.
 
     Raises:
-        LlmReplyError: If there is no JSON object in the text.
+        LlmReplyError: If the reply isn't one JSON object.
     """
+    body = text.strip()
+    if body.startswith("```"):
+        body = body.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
+    try:
+        data = json.loads(body)
+    except json.JSONDecodeError:
+        data = _embedded_object(body)
+    if not isinstance(data, dict):
+        raise LlmReplyError("the reply wasn't a JSON object")
+    return data
+
+
+def _embedded_object(text: str) -> Any:
+    """Parse the outermost ``{...}`` in text that has prose around it."""
     start, end = text.find("{"), text.rfind("}")
     if start == -1 or end < start:
         raise LlmReplyError("the reply held no JSON object")
     try:
-        data = json.loads(text[start : end + 1])
+        return json.loads(text[start : end + 1])
     except json.JSONDecodeError as error:
         raise LlmReplyError(f"the reply wasn't valid JSON: {error}") from error
-    if not isinstance(data, dict):
-        raise LlmReplyError("the reply wasn't a JSON object")
-    return data
 
 
 def chat_completions_url(endpoint: str) -> str:
@@ -211,6 +222,8 @@ class LiveLlmClient:
                 return json.loads(response.read())
         except urllib.error.HTTPError as error:
             detail = error.read()[:ERROR_SNIPPET].decode(errors="replace")
+            # Never repeat the key, even if Azure echoes it back.
+            detail = detail.replace(self._api_key, "[key]")
             raise LlmUnavailableError(
                 f"Azure replied {error.code}: {detail}"
             ) from error
