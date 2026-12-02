@@ -284,6 +284,7 @@ def test_play_uses_current_stage_and_remaining_lives(
     assert "tier-badge--beginner" in html
     assert 'aria-label="3 of 4 lives"' in html
     assert re.search(r'data-testid="game-timer"[^>]*>\s*00:00\s*<', html)
+    assert 'data-deadline="' in html
     assert "A light that never changes is a wall." in html
     payload = re.search(
         r'<script id="stage-data" type="application/json">(.*?)</script>',

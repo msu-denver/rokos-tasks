@@ -1,7 +1,7 @@
 """
 File: game_routes.py
 Description: Game blueprint providing player interaction and campaign routes.
-Author(s): Tyler Black, Richard Hall, Steph Rivera
+Author(s): Tyler Black, Richard Hall, Steph Rivera, Cameron Greeson
 """
 
 import logging
@@ -104,6 +104,8 @@ def play(run_id: int) -> Response | str:
     """Show the current stage or the result of the player's run."""
     game = build_game_service()
     try:
+        game.expire_overdue_stage(current_user.id, run_id)
+        stage = game.get_stage_view(current_user.id, run_id)
         stage = game.get_stage_view(current_user.id, run_id)
         if stage is None:
             result = game.get_result_view(current_user.id, run_id)
@@ -139,12 +141,20 @@ def submit() -> tuple[Response, int]:
         abort(400)
     run_id, stage = payload.get("run_id"), payload.get("stage")
     code = payload.get("code")
-    if not (_is_int(run_id) and _is_int(stage) and isinstance(code, str)):
+    auto = payload.get("auto", False)
+    if not (
+        _is_int(run_id)
+        and _is_int(stage)
+        and isinstance(code, str)
+        and isinstance(auto, bool)
+    ):
         abort(400)
 
     game = build_game_service(current_app.config["RUNNER_URL"])
     try:
-        result = game.submit_stage(current_user.id, run_id, code, stage)
+        result = game.submit_stage(
+            current_user.id, run_id, code, stage, auto=auto
+        )
     except RunNotFoundError:
         abort(404)
     except RunFinishedError:

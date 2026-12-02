@@ -1,7 +1,7 @@
 """
 File: submission.py
 Description: SQLAlchemy model for an applied stage submission and verdict.
-Author(s): Tyler Black
+Author(s): Tyler Black, Cameron Greeson
 """
 
 from datetime import datetime
@@ -19,7 +19,7 @@ class Submission(Base):
     __table_args__ = (
         CheckConstraint(
             "failure_kind IN ('rule','crashed','exited','turn_timeout',"
-            "'run_timeout','output_limit')",
+            "'run_timeout','output_limit','stage_timeout')",
             name="ck_submissions_failure_kind",
         ),
     )

@@ -218,7 +218,9 @@ def test_game_editor_restores_pending_and_empty_drafts(
         )
         == "4 of 4 lives"
     )
-    assert browser.find_element(*_selector("game-timer")).text == "00:00"
+    timer = browser.find_element(*_selector("game-timer"))
+    ready.until(lambda _driver: timer.text != "00:00")
+    assert timer.text.startswith(("04:00", "03:5"))
     assert browser.find_element(*_selector("game-editor")).is_displayed()
     ready.until(
         lambda driver: (

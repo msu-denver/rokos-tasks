@@ -2,7 +2,7 @@
 File: components.css
 Description: Shared design system components including layout, typography,
     buttons, panels, forms, and accessibility rules.
-Author(s): Tyler Black, Richard Hall, Steph Rivera
+Author(s): Tyler Black, Richard Hall, Steph Rivera, Cameron Greeson
 */
 
 *,
@@ -786,7 +786,11 @@ a:hover {
 }
 
 .stage-bar-cell--current {
-  background: var(--cyan);
+   background: linear-gradient(
+    to right,
+    var(--cyan) calc(var(--heat, 1) * 100%),
+    color-mix(in srgb, var(--muted) 30%, transparent) 0
+  );
   box-shadow:
     0 0 var(--glow-tight) var(--glow-cyan),
     0 0 var(--glow-wide) var(--glow-cyan);

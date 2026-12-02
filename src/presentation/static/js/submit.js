@@ -4,7 +4,7 @@ Description: Submit (US6): sends the editor's code to the grading route,
     keeps the button disabled while the Overlord plays the program, and
     shows the verdict, applies progression (US7), and coordinates
     with local Python execution (US5).
-Author(s): Richard Hall, Tyler Black, Steph Rivera
+Author(s): Richard Hall, Tyler Black, Steph Rivera, Cameron Greeson
 */
 
 const BUSY_LABEL = "The Overlord is playing your program…";
@@ -35,7 +35,7 @@ function show_message(panel, message) {
   show_verdict(panel, {passed: false, heading: "", reason: message});
 }
 
-async function post_attempt(button, {code, stage}) {
+async function post_attempt(button, {code, stage}, auto) {
   const {submitUrl, run, csrfToken} = button.dataset;
   const response = await fetch(submitUrl, {
     method: "POST",
@@ -43,7 +43,7 @@ async function post_attempt(button, {code, stage}) {
       "Content-Type": "application/json",
       "X-CSRFToken": csrfToken,
     },
-    body: JSON.stringify({run_id: Number(run), stage, code}),
+    body: JSON.stringify({run_id: Number(run), stage, code, auto}),
   });
   const body = await response.json().catch(() => ({}));
   return {ok: response.ok, status: response.status, body};
@@ -62,7 +62,7 @@ export function init_submit(
 ) {
   const idle_label = button.textContent;
 
-  button.addEventListener("click", async () => {
+  async function submit({auto = false} = {}) {
     if (button.disabled) return;
 
     button.disabled = true;
@@ -73,7 +73,7 @@ export function init_submit(
     try {
       on_busy(true);
 
-      const {ok, status, body} = await post_attempt(button, get_attempt());
+      const {ok, status, body} = await post_attempt(button, get_attempt(), auto);
       if (status === CONFLICT) {
         // Keep execution controls disabled until the stale page reloads.
         reloading = true;
@@ -95,5 +95,7 @@ export function init_submit(
         show_console();
       }
     }
-  });
+  }
+  button.addEventListener("click", () => submit());
+  return submit;
 }

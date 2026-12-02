@@ -2,7 +2,7 @@
 File: run_ui.js
 Description: Connects local Python execution to the shared game console,
     Run and Stop controls, and interactive player input.
-Author(s): Steph Rivera
+Author(s): Steph Rivera, Cameron Greeson
 */
 
 import {create_player} from "./play.js";
@@ -161,12 +161,14 @@ export function init_run(root, get_code, show_console, initial_input_style) {
     }
   });
 
-  parts.stop.addEventListener("click", () => {
+  function stop_program() {
     if (state !== "running") return;
 
     player.stop();
     finish("Program stopped.");
-  });
+  }
+
+  parts.stop.addEventListener("click", stop_program);
 
   parts.input.addEventListener("input", (event) => {
     if (!event.isComposing) {
@@ -228,5 +230,5 @@ export function init_run(root, get_code, show_console, initial_input_style) {
 
   player.init();
 
-  return {set_submitting, set_input_style};
+  return {set_submitting, set_input_style, stop_program};
 }
