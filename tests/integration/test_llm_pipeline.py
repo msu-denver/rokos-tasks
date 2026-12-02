@@ -1,0 +1,311 @@
+"""
+File: test_llm_pipeline.py
+Description: US11 acceptance tests for the campaign generation pipeline,
+    run in replay mode (recorded replies, no network) against the real
+    runner code and the test database: generated campaigns are validated
+    in the runner and join the pool, rejected ones say why, the refill job
+    tops up a low tier, a generated campaign can be assigned to a run,
+    live calls are recorded and capped, and fake mode generates nothing.
+Author(s): Tyler Black
+"""
+
+import json
+import logging
+from dataclasses import replace
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+from sqlalchemy.orm import Session
+
+from src.business.campaign_selector import CampaignSelector
+from src.business.campaigns.runner_player import RunnerCheckPlayer
+from src.business.campaigns.seed_loader import SeedLoader
+from src.business.difficulty import Difficulty
+from src.business.llm import client as llm_client
+from src.business.llm import refill
+from src.business.llm.budget import BudgetExceededError, BudgetLedger
+from src.business.llm.client import (
+    GenerationDisabledError,
+    LiveLlmClient,
+    LlmRequest,
+    ReplayLlmClient,
+    build_llm_client,
+)
+from src.business.llm.generator import CampaignGenerator
+from src.business.llm.prompts import PromptBuilder
+from src.business.llm.refill import CampaignFactory, PoolRefillJob
+from src.business.llm.schemas import SMOKE_SCHEMA
+from src.business.llm.settings import (
+    load_generation_settings,
+    load_llm_settings,
+)
+from src.business.llm.topics import TopicPicker
+from src.business.runner_client import RunnerClient
+from src.data.repositories.campaign_repository import CampaignRepository
+from src.data.repositories.llm_usage_repository import LlmUsageRepository
+from src.data.repositories.run_repository import RunRepository
+
+FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "llm"
+
+
+def recording(name: str) -> dict:
+    """Return a replay recording from tests/fixtures/llm/."""
+    return json.loads((FIXTURES / f"{name}.json").read_text())
+
+
+def write_recording(tmp_path: Path, exchanges: list[dict]) -> Path:
+    """Save ``exchanges`` as a replay file and return its path."""
+    path = tmp_path / "replay.json"
+    path.write_text(json.dumps({"exchanges": exchanges}))
+    return path
+
+
+def generator_for(path: Path, runner_url: str) -> CampaignGenerator:
+    """Return a generator replaying ``path``, validating in the runner."""
+    settings = load_generation_settings()
+    return CampaignGenerator(
+        ReplayLlmClient(path),
+        PromptBuilder(settings),
+        RunnerCheckPlayer(RunnerClient(runner_url)),
+        settings,
+    )
+
+
+def rejected_recording() -> list[dict]:
+    """Return the beginner recording with a Stage 2 that can't pass.
+
+    Its broken program is the reference itself, so the check script
+    passes it, both on the first build and on the retry.
+    """
+    exchanges = recording("beginner_accepted")["exchanges"]
+    plan, build_1, solver_1, build_2, solver_2 = exchanges
+    weak = dict(build_2["reply"])
+    weak["broken_program"] = weak["reference_program"]
+    retry = {
+        "role": "build",
+        "purpose": "retry",
+        "reply": {**weak, "prompt": plan["reply"]["stages"][1]["prompt"]},
+    }
+    return [
+        plan,
+        build_1,
+        solver_1,
+        {**build_2, "reply": weak},
+        solver_2,
+        retry,
+        solver_2,
+    ]
+
+
+class FixedPool:
+    """Reports a tier as full, except the one tier under test."""
+
+    def __init__(self, repo: CampaignRepository, tier: Difficulty) -> None:
+        """Count ``tier`` from ``repo``; every other tier is full."""
+        self._repo = repo
+        self._tier = tier
+
+    def count_fresh_validated(self, difficulty: str) -> int:
+        """Return the real count for the tier under test, else plenty."""
+        if difficulty == self._tier.value:
+            return self._repo.count_fresh_validated(difficulty)
+        return 99
+
+    def recent_slugs(self, difficulty: str, limit: int) -> list[str]:
+        """Return the tier's recent slugs from the database."""
+        return self._repo.recent_slugs(difficulty, limit)
+
+
+@pytest.mark.parametrize("tier", ["beginner", "medium", "hard"])
+def test_recorded_campaign_is_validated_in_the_runner(
+    tier: str, local_runner: str
+) -> None:
+    """AC2: a good recorded campaign passes every check, solver included.
+
+    Purpose: prove the whole pipeline (plan, build, solve, validate)
+    accepts a campaign whose stages pass every §4.4 check when played by
+    the real runner code.
+    Expected: accepted, with one log line per accepted stage.
+    """
+    generator = generator_for(FIXTURES / f"{tier}_accepted.json", local_runner)
+
+    result = generator.generate(Difficulty(tier), "Any Topic")
+
+    assert result.accepted, result.rejection
+    assert result.campaign["difficulty"] == tier
+    assert len(result.campaign["stages"]) == Difficulty(tier).stages
+    assert sum("accepted" in line for line in result.log) == len(
+        result.campaign["stages"]
+    )
+
+
+def test_stage_that_fails_twice_rejects_the_campaign(
+    tmp_path: Path, local_runner: str
+) -> None:
+    """AC2: a broken program the check passes rejects the campaign.
+
+    Purpose: our validator, not the LLM, decides; one retry is allowed.
+    Expected: rejected, naming Stage 2 and the broken program.
+    """
+    path = write_recording(tmp_path, rejected_recording())
+    generator = generator_for(path, local_runner)
+
+    result = generator.generate(Difficulty.BEGINNER, "Etch-a-Sketch")
+
+    assert not result.accepted
+    assert result.rejection.startswith("Stage 2:")
+    assert "broken_program passes the check script" in result.rejection
+
+
+def test_refill_adds_accepted_and_logs_rejected(
+    tmp_path: Path,
+    local_runner: str,
+    db_session: Session,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """AC1 and AC3: the refill job tops a low tier up from the LLM.
+
+    Purpose: a rejected campaign is logged with its reason, the next one
+    is accepted and stored as a validated, generated campaign, and a new
+    run on that tier can be assigned it.
+    Expected: one generated campaign in the pool, the warning logged,
+    and the selector choosing the generated campaign.
+    """
+    exchanges = rejected_recording()
+    exchanges += recording("beginner_accepted")["exchanges"]
+    repo = CampaignRepository(db_session)
+    settings = replace(load_generation_settings(), fresh_per_tier=1)
+    pool = FixedPool(repo, Difficulty.BEGINNER)
+    factory = CampaignFactory(
+        generator_for(write_recording(tmp_path, exchanges), local_runner),
+        pool,
+        TopicPicker(),
+        settings,
+    )
+    loader = SeedLoader(repo)
+
+    def save(campaign: dict, slug: str) -> None:
+        loader.save_validated(campaign, slug, "generated")
+
+    # Alembic's logging setup disables loggers that already exist.
+    monkeypatch.setattr(logging.getLogger(refill.__name__), "disabled", False)
+    caplog.set_level(logging.WARNING, logger=refill.__name__)
+    results = PoolRefillJob(factory, pool, save, settings).run_pass()
+
+    assert [result.accepted for result in results] == [False, True]
+    assert "broken_program passes" in caplog.text
+    stored = repo.get_by_slug(repo.recent_slugs("beginner", 1)[0])
+    assert (stored.source, stored.status) == ("generated", "validated")
+    assert stored.slug.startswith("beginner/gen-")
+    selector = CampaignSelector(repo, RunRepository(db_session))
+    assert selector.choose(424242, Difficulty.BEGINNER).id == stored.id
+
+
+class FakeResponse:
+    """A urlopen response holding one Azure chat completion."""
+
+    def __init__(self, body: dict) -> None:
+        """Answer with ``body`` as JSON."""
+        self._body = json.dumps(body).encode()
+
+    def __enter__(self) -> "FakeResponse":
+        """Return itself, like urlopen's response."""
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        """Nothing to close."""
+
+    def read(self) -> bytes:
+        """Return the JSON body."""
+        return self._body
+
+
+def test_live_call_is_recorded_and_capped(db_session: Session) -> None:
+    """AC4: every live call is priced and recorded; the cap stops calls.
+
+    Purpose: with a mocked Azure, a call writes a ledger row with its
+    tokens and cost, and once the cap is reached the next call is
+    refused before anything is sent.
+    Expected: one LlmUsageRecord, then BudgetExceededError with no call.
+    """
+    settings = load_llm_settings()
+    usage = LlmUsageRepository(db_session)
+    ledger = BudgetLedger(
+        usage,
+        settings.prices,
+        total_cap_usd=0.01,
+        daily_cap_usd=1.0,
+        clock=lambda: datetime.now(UTC),
+    )
+    sent: list[object] = []
+
+    def opener(request: object, timeout: float) -> FakeResponse:
+        sent.append(request)
+        return FakeResponse(
+            {
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {"content": '{"reply": "ready"}'},
+                    }
+                ],
+                "usage": {"prompt_tokens": 1000, "completion_tokens": 2000},
+            }
+        )
+
+    client = LiveLlmClient(
+        "https://example.invalid", "test-key", settings, ledger, opener
+    )
+    request = LlmRequest("build", "build", "s", "u", "smoke", SMOKE_SCHEMA)
+
+    reply = client.complete(request)
+
+    assert reply.data == {"reply": "ready"}
+    assert len(sent) == 1
+    assert usage.total_spent() == pytest.approx(
+        ledger.cost_of(reply.usage), abs=1e-6
+    )
+    assert usage.summary()[0][:3] == (settings.role("build").model, "build", 1)
+    with pytest.raises(BudgetExceededError):
+        client.complete(request)
+    assert len(sent) == 1
+
+
+def test_fake_mode_never_generates(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """AC5: with no Azure key and LLM_MODE=fake, nothing is generated.
+
+    Purpose: the default mode can't build an LLM client, and the refill
+    job exits without doing anything.
+    Expected: GenerationDisabledError, and refill_pool returns 0.
+    """
+    from scripts import refill_pool
+
+    monkeypatch.setenv("LLM_MODE", llm_client.DEFAULT_MODE)
+    monkeypatch.delenv("AZURE_OPENAI_API_KEY", raising=False)
+    with pytest.raises(GenerationDisabledError):
+        build_llm_client(load_llm_settings(), lambda: None)
+
+    assert refill_pool.main(["--once"]) == 0
+
+
+def test_generated_code_only_runs_in_the_runner() -> None:
+    """AC6: the pipeline plays LLM-written code only through the runner.
+
+    Purpose: no module of the generation pipeline imports the host-mode
+    player or executes program text itself.
+    Expected: none of the forbidden names appear in their sources.
+    """
+    root = Path(__file__).resolve().parents[2] / "src" / "business"
+    sources = [
+        root / "llm" / "generator.py",
+        root / "llm" / "refill.py",
+        root / "campaigns" / "runner_player.py",
+    ]
+    for source in sources:
+        text = source.read_text()
+        for forbidden in ("TrustedSeedPlayer", "run_check", "exec(", "eval("):
+            assert forbidden not in text, (source.name, forbidden)

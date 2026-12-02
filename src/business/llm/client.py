@@ -16,7 +16,7 @@ import subprocess
 import tempfile
 import urllib.error
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
@@ -391,8 +391,11 @@ class RecordingLlmClient:
         return reply
 
 
-def llm_mode() -> str:
+def llm_mode(environ: Mapping[str, str] | None = None) -> str:
     """Return LLM_MODE, defaulting to fake.
+
+    Args:
+        environ: Where to read it (the process environment by default).
 
     Returns:
         One of ``MODES``.
@@ -400,7 +403,8 @@ def llm_mode() -> str:
     Raises:
         ConfigError: If LLM_MODE isn't a known mode.
     """
-    mode = os.getenv("LLM_MODE", DEFAULT_MODE).strip().lower()
+    environ = os.environ if environ is None else environ
+    mode = environ.get("LLM_MODE", DEFAULT_MODE).strip().lower()
     if mode not in MODES:
         raise ConfigError(f"LLM_MODE must be one of {MODES}, got {mode!r}")
     return mode
@@ -411,6 +415,7 @@ def build_llm_client(
     ledger_factory: Callable[[], BudgetLedger],
     mode: str | None = None,
     record_to: Path | None = None,
+    environ: Mapping[str, str] | None = None,
 ) -> LlmClient:
     """Return the client for ``mode`` (LLM_MODE by default).
 
@@ -423,6 +428,9 @@ def build_llm_client(
         ledger_factory: Builds the budget ledger (live mode only).
         mode: The mode to use instead of LLM_MODE.
         record_to: Also save every reply to this replay file.
+        environ: Where to read the mode, confirmation, and credentials
+            (the process environment by default; tests pass a dict so
+            they never change the real environment).
 
     Returns:
         The client.
@@ -432,13 +440,14 @@ def build_llm_client(
         LiveModeNotConfirmedError: If live mode isn't fully set up.
         ConfigError: For replay mode without LLM_REPLAY_FILE.
     """
-    mode = mode or llm_mode()
+    environ = os.environ if environ is None else environ
+    mode = mode or llm_mode(environ)
     if mode == "fake":
         raise GenerationDisabledError(
             "LLM_MODE is fake, so no campaigns are generated"
         )
     if mode == "replay":
-        replay_file = os.getenv("LLM_REPLAY_FILE")
+        replay_file = environ.get("LLM_REPLAY_FILE")
         if not replay_file:
             raise ConfigError("LLM_MODE=replay needs LLM_REPLAY_FILE")
         client: LlmClient = ReplayLlmClient(Path(replay_file))
@@ -447,21 +456,23 @@ def build_llm_client(
             settings.command, settings.command_timeout_seconds
         )
     else:
-        client = _live_client(settings, ledger_factory)
+        client = _live_client(settings, ledger_factory, environ)
     return RecordingLlmClient(client, record_to) if record_to else client
 
 
 def _live_client(
-    settings: LlmSettings, ledger_factory: Callable[[], BudgetLedger]
+    settings: LlmSettings,
+    ledger_factory: Callable[[], BudgetLedger],
+    environ: Mapping[str, str],
 ) -> LiveLlmClient:
     """Return a live client, or say exactly what's missing."""
-    if os.getenv("CONFIRM_LIVE") != LIVE_CONFIRMATION:
+    if environ.get("CONFIRM_LIVE") != LIVE_CONFIRMATION:
         raise LiveModeNotConfirmedError(
             "live mode spends real money: set CONFIRM_LIVE to "
             f"{LIVE_CONFIRMATION} to confirm"
         )
-    endpoint = os.getenv("AZURE_OPENAI_ENDPOINT", "")
-    api_key = os.getenv("AZURE_OPENAI_API_KEY", "")
+    endpoint = environ.get("AZURE_OPENAI_ENDPOINT", "")
+    api_key = environ.get("AZURE_OPENAI_API_KEY", "")
     if not endpoint or not api_key:
         raise LiveModeNotConfirmedError(
             "live mode needs AZURE_OPENAI_ENDPOINT and AZURE_OPENAI_API_KEY"
