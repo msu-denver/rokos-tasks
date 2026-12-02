@@ -16,7 +16,9 @@ from src.business.difficulty import Difficulty
 from src.business.llm.budget import BudgetExceededError
 from src.business.llm.client import LlmReply, LlmReplyError, LlmRequest
 from src.business.llm.generator import (
+    MAX_TITLE_CHARS,
     PROGRAM_FIELDS,
+    SOLVER_ATTEMPTS,
     CampaignGenerator,
     GenerationResult,
 )
@@ -31,6 +33,7 @@ from src.business.llm.settings import (
     GenerationSettings,
     load_generation_settings,
 )
+from src.runner.limits import PRODUCTION_LIMITS
 
 TIER = Difficulty.BEGINNER
 TOPIC = "Paper Airplanes"
@@ -193,7 +196,11 @@ def test_accepted_two_stage_campaign(
         SOLVER_SCHEMA,
     ]
     second_solver = script.requests[-1]
-    assert second_solver.system == script.requests[1].system
+    prompts = PromptBuilder(settings)
+    assert script.requests[1].system == prompts.system()
+    assert script.requests[2].system == prompts.solver_system()
+    assert second_solver.system == prompts.solver_system()
+    assert second_solver.system != script.requests[1].system
     assert SECOND_PROMPT in second_solver.user
     assert FIRST_SOLVER in second_solver.user
     assert stages[0]["reference_program"] not in second_solver.user
@@ -220,6 +227,10 @@ def _bad_plan(case: str) -> dict[str, Any]:
         del plan["title"]
     elif case == "empty title":
         plan["title"] = ""
+    elif case == "blank title":
+        plan["title"] = " "
+    elif case == "long title":
+        plan["title"] = "A" * (MAX_TITLE_CHARS + 1)
     else:
         raise AssertionError(f"unexpected plan case {case}")
     return plan
@@ -240,6 +251,11 @@ def _bad_plan(case: str) -> dict[str, Any]:
         ("check plan", "Stage 1 needs a prompt and plan"),
         ("no title", "the plan needs a title"),
         ("empty title", "the plan needs a title"),
+        ("blank title", "the plan needs a title"),
+        (
+            "long title",
+            f"the title must be at most {MAX_TITLE_CHARS} characters",
+        ),
     ],
 )
 def test_plan_retries_run_out(
@@ -348,48 +364,139 @@ def test_stage_rejected_twice(
 
 
 @pytest.mark.parametrize(
-    ("build", "solver", "problem"),
+    ("build", "problem"),
     [
         (
             {"check_script": " ", "reference_program": 1},
-            {"program": FIRST_SOLVER},
             "the reply wasn't usable: missing check_script, "
             "reference_program, broken_program",
         ),
         (
             LlmReplyError("malformed build"),
-            {"program": FIRST_SOLVER},
             "the reply wasn't usable: malformed build",
-        ),
-        (_programs(1), {}, "the independent solver's reply had no program"),
-        (
-            _programs(1),
-            {"program": ""},
-            "the independent solver's reply had no program",
-        ),
-        (
-            _programs(1),
-            LlmReplyError("malformed solver"),
-            "the independent solver's reply had no program",
         ),
     ],
 )
-def test_unusable_stage_replies(
+def test_unusable_stage_build_replies(
     settings: GenerationSettings,
     validators: Mock,
     player: Mock,
     build: dict[str, Any] | LlmReplyError,
-    solver: dict[str, Any] | LlmReplyError,
     problem: str,
 ) -> None:
-    """Reject missing build or solver programs before playing the stage."""
+    """Reject an unusable build before validating its programs."""
     script = ScriptedClient(
-        [("plan", _plan()), ("build", build), ("solver", solver)]
+        [
+            ("plan", _plan()),
+            ("build", build),
+            ("solver", {"program": FIRST_SOLVER}),
+        ]
     )
     result = _generate(script, player, replace(settings, stage_retries=0))
     assert not result.accepted
     assert result.rejection == f"Stage 1: {problem}"
     validators.stage_problems.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("solver", "validation_problems", "problem"),
+    [
+        ({}, [], "the independent solver never gave a program"),
+        ({"program": ""}, [], "the independent solver never gave a program"),
+        (
+            LlmReplyError("malformed solver"),
+            [],
+            "the independent solver never gave a program",
+        ),
+        ({}, ["The reference failed."], "The reference failed."),
+    ],
+)
+def test_stage_is_validated_after_solver_attempts_run_out(
+    settings: GenerationSettings,
+    validators: Mock,
+    player: Mock,
+    solver: dict[str, Any] | LlmReplyError,
+    validation_problems: list[str],
+    problem: str,
+) -> None:
+    """Validate without a solver and surface any problems from validation."""
+    build = _programs(1)
+    validators.stage_problems.return_value = validation_problems
+    script = ScriptedClient(
+        [
+            ("plan", _plan()),
+            ("build", build),
+            ("solver", solver),
+            ("solver", solver),
+        ]
+    )
+    result = _generate(script, player, replace(settings, stage_retries=0))
+
+    assert not result.accepted
+    assert result.rejection == f"Stage 1: {problem}"
+    solver_requests = [
+        request for request in script.requests if request.purpose == "solver"
+    ]
+    assert len(solver_requests) == SOLVER_ATTEMPTS == 2
+    validators.stage_problems.assert_called_once_with(
+        {
+            "stage": 1,
+            "prompt": FIRST_PROMPT,
+            "input": "none",
+            **{name: build[name] for name in PROGRAM_FIELDS},
+        },
+        None,
+        player=player,
+        solver_program=None,
+    )
+    validators.validate_structure.assert_not_called()
+
+
+def test_solver_can_answer_on_second_attempt(
+    settings: GenerationSettings,
+    validators: Mock,
+    player: Mock,
+) -> None:
+    """Retry with the same solver prompt before validating the solution."""
+    build = _build_script()
+    script = ScriptedClient(
+        [("plan", _plan()), build[0], ("solver", {}), *build[1:]]
+    )
+
+    assert _generate(script, player, settings).accepted
+    assert script.requests[2] == script.requests[3]
+    assert validators.stage_problems.call_count == 2
+    assert (
+        validators.stage_problems.call_args_list[0].kwargs["solver_program"]
+        == FIRST_SOLVER
+    )
+
+
+@pytest.mark.parametrize(
+    "name", ["reference_program", "broken_program", "the solver's program"]
+)
+def test_oversized_program_is_a_stage_problem(
+    settings: GenerationSettings, validators: Mock, player: Mock, name: str
+) -> None:
+    """Report oversized programs before handing them to the validator."""
+    limit = PRODUCTION_LIMITS.code_bytes
+    oversized = "a" * (limit + 1)
+    build = _programs(1)
+    solver = {"program": FIRST_SOLVER}
+    if name == "the solver's program":
+        solver["program"] = oversized
+    else:
+        build[name] = oversized
+    script = ScriptedClient(
+        [("plan", _plan()), ("build", build), ("solver", solver)]
+    )
+
+    result = _generate(script, player, replace(settings, stage_retries=0))
+
+    assert not result.accepted
+    assert result.rejection == f"Stage 1: {name} is larger than {limit} bytes"
+    validators.stage_problems.assert_not_called()
+    validators.validate_structure.assert_not_called()
 
 
 def test_unusable_stage_retry(

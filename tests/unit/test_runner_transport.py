@@ -20,6 +20,7 @@ from src.business.runner_transport import (
     ComposeExecRunnerTransport,
     HttpRunnerTransport,
     RunnerUnavailableError,
+    default_runner_transport,
 )
 
 
@@ -174,7 +175,7 @@ def test_http_post_records_elapsed(
         ({}, None),
         ({"elapsed": None}, None),
         ({"elapsed": "0.125"}, None),
-        ({"elapsed": True}, 1.0),
+        ({"elapsed": True}, None),
     ],
 )
 def test_compose_exec_updates_elapsed(
@@ -221,3 +222,19 @@ def test_runner_grade_forwards_available_elapsed(
     transport.post.assert_called_once_with(
         "/grade", {"code": "player", "check_script": "check"}
     )
+
+
+def test_default_runner_transport_with_url(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Use HTTP when the runner URL is configured."""
+    monkeypatch.setenv("RUNNER_URL", "http://runner:9000")
+    assert isinstance(default_runner_transport(), HttpRunnerTransport)
+
+
+def test_default_runner_transport_without_url(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Use Compose exec when the runner URL is absent."""
+    monkeypatch.delenv("RUNNER_URL", raising=False)
+    assert isinstance(default_runner_transport(), ComposeExecRunnerTransport)

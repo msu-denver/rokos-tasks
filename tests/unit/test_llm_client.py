@@ -11,8 +11,9 @@ import subprocess
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
-from unittest.mock import Mock
+from unittest.mock import Mock, call, sentinel
 from urllib.error import HTTPError, URLError
+from urllib.request import HTTPRedirectHandler, Request
 
 import pytest
 
@@ -27,6 +28,7 @@ from src.business.llm.client import (
     GenerationDisabledError,
     LiveLlmClient,
     LiveModeNotConfirmedError,
+    LlmRefusedError,
     LlmReply,
     LlmReplyError,
     LlmRequest,
@@ -54,6 +56,9 @@ CONFIRM_LIVE = "CONFIRM_LIVE"
 AZURE_ENDPOINT = "AZURE_OPENAI_ENDPOINT"
 AZURE_KEY = "AZURE_OPENAI_API_KEY"
 _, REPLAY_MODE, COMMAND_MODE, LIVE_MODE = MODES
+ESTIMATED_INPUT_TOKENS = (
+    len(REQUEST.system + REQUEST.user + json.dumps(REQUEST.schema)) // 3 + 100
+)
 
 
 @pytest.fixture
@@ -73,6 +78,7 @@ def llm_settings(monkeypatch: pytest.MonkeyPatch) -> LlmSettings:
 def live_dependencies() -> Mock:
     """Keep a shared call log for the fake opener and budget ledger."""
     ledger = Mock(spec=BudgetLedger)
+    ledger.reserve.return_value = sentinel.reservation
     ledger.attach_mock(Mock(), "open")
     return ledger
 
@@ -134,7 +140,7 @@ def _response(data: dict[str, Any]) -> io.BytesIO:
 def test_live_request_and_usage(
     llm_settings: LlmSettings, live_dependencies: Mock
 ) -> None:
-    """Check strict request JSON and record usage after the fake request."""
+    """Reserve the worst case, send strict JSON, and settle actual usage."""
     live_dependencies.open.return_value = _response(
         {
             "choices": [{"message": {"content": json.dumps(REPLY)}}],
@@ -175,15 +181,13 @@ def test_live_request_and_usage(
             },
         },
     }
-    live_dependencies.ensure_room.assert_called_once_with(role.model)
-    live_dependencies.open.assert_called_once_with(
-        request, timeout=llm_settings.live_timeout_seconds
-    )
-    live_dependencies.record.assert_called_once_with(usage, REQUEST.purpose)
-    assert [call[0] for call in live_dependencies.mock_calls] == [
-        "ensure_room",
-        "open",
-        "record",
+    assert live_dependencies.mock_calls == [
+        call.reserve(
+            Usage(role.model, ESTIMATED_INPUT_TOKENS, role.max_output_tokens),
+            REQUEST.purpose,
+        ),
+        call.open(request, timeout=llm_settings.live_timeout_seconds),
+        call.settle(sentinel.reservation, usage),
     ]
 
 
@@ -191,45 +195,51 @@ def test_budget_exhaustion_prevents_request(
     llm_settings: LlmSettings, live_dependencies: Mock
 ) -> None:
     """Propagate a budget failure before opening a request or charging it."""
-    live_dependencies.ensure_room.side_effect = BudgetExceededError(
-        "daily cap"
-    )
+    live_dependencies.reserve.side_effect = BudgetExceededError("daily cap")
     with pytest.raises(BudgetExceededError, match="daily cap"):
         _live(llm_settings, live_dependencies).complete(REQUEST)
     live_dependencies.open.assert_not_called()
-    live_dependencies.record.assert_not_called()
+    live_dependencies.settle.assert_not_called()
+    live_dependencies.release.assert_not_called()
 
 
-def test_http_error_redacts_key(
-    llm_settings: LlmSettings, live_dependencies: Mock
+@pytest.mark.parametrize("prefix", ["Invalid key ", "x" * 290])
+def test_http_error_redacts_key_and_releases_reservation(
+    llm_settings: LlmSettings, live_dependencies: Mock, prefix: str
 ) -> None:
-    """Report the response code and redact an echoed key from the message."""
+    """Release an HTTP refusal and redact the key before the 300-char cut."""
+    detail = f"{prefix}{DUMMY_KEY} {'x' * 300}"
     live_dependencies.open.side_effect = HTTPError(
         ENDPOINT,
         401,
         "Unauthorized",
         {},
-        io.BytesIO(f"Invalid key {DUMMY_KEY}".encode()),
+        io.BytesIO(detail.encode()),
     )
-    with pytest.raises(
-        LlmUnavailableError, match=r"Azure replied 401: Invalid key \[key\]"
-    ) as caught:
+    with pytest.raises(LlmRefusedError) as caught:
         _live(llm_settings, live_dependencies).complete(REQUEST)
-    assert DUMMY_KEY not in str(caught.value)
-    live_dependencies.record.assert_not_called()
+    assert isinstance(caught.value, LlmUnavailableError)
+    expected = f"{prefix}[key] {'x' * 300}"[:300]
+    assert str(caught.value) == f"Azure replied 401: {expected}"
+    live_dependencies.reserve.assert_called_once()
+    live_dependencies.release.assert_called_once_with(sentinel.reservation)
+    live_dependencies.settle.assert_not_called()
 
 
 @pytest.mark.parametrize(
-    "error", [URLError("offline"), OSError("connection lost")]
+    "error",
+    [URLError("offline"), OSError("connection lost"), TimeoutError("slow")],
 )
 def test_live_network_error(
     llm_settings: LlmSettings, live_dependencies: Mock, error: OSError
 ) -> None:
-    """Report opener failures without recording usage."""
+    """Keep the reservation when a connection failure leaves cost unknown."""
     live_dependencies.open.side_effect = error
     with pytest.raises(LlmUnavailableError, match="Azure unreachable"):
         _live(llm_settings, live_dependencies).complete(REQUEST)
-    live_dependencies.record.assert_not_called()
+    live_dependencies.reserve.assert_called_once()
+    live_dependencies.settle.assert_not_called()
+    live_dependencies.release.assert_not_called()
 
 
 def test_live_invalid_response_json(
@@ -239,7 +249,30 @@ def test_live_invalid_response_json(
     live_dependencies.open.return_value = io.BytesIO(b"invalid")
     with pytest.raises(LlmUnavailableError, match="Azure sent invalid JSON"):
         _live(llm_settings, live_dependencies).complete(REQUEST)
-    live_dependencies.record.assert_not_called()
+    live_dependencies.reserve.assert_called_once()
+    live_dependencies.settle.assert_not_called()
+    live_dependencies.release.assert_not_called()
+
+
+@pytest.mark.parametrize("fields", [{}, {"usage": {"completion_tokens": 50}}])
+def test_live_reply_without_prompt_usage_keeps_reservation(
+    llm_settings: LlmSettings,
+    live_dependencies: Mock,
+    fields: dict[str, Any],
+) -> None:
+    """Return the reserved usage when Azure omits usage or prompt tokens."""
+    live_dependencies.open.return_value = _response(
+        {"choices": [{"message": {"content": json.dumps(REPLY)}}], **fields}
+    )
+    role = llm_settings.role(REQUEST.role)
+    worst = Usage(role.model, ESTIMATED_INPUT_TOKENS, role.max_output_tokens)
+
+    assert _live(llm_settings, live_dependencies).complete(
+        REQUEST
+    ) == LlmReply(REPLY, worst)
+    live_dependencies.reserve.assert_called_once_with(worst, REQUEST.purpose)
+    live_dependencies.settle.assert_not_called()
+    live_dependencies.release.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -265,14 +298,17 @@ def test_live_unusable_choice(
     choices: list[dict[str, Any]] | None,
     message: str,
 ) -> None:
-    """Report the reply problem after accounting for the completed call."""
+    """Report unusable content and keep the reservation without usage."""
     live_dependencies.open.return_value = _response({"choices": choices})
     with pytest.raises(LlmReplyError, match=message):
         _live(llm_settings, live_dependencies).complete(REQUEST)
-    model = llm_settings.role(REQUEST.role).model
-    live_dependencies.record.assert_called_once_with(
-        Usage(model, 0, 0), REQUEST.purpose
+    role = llm_settings.role(REQUEST.role)
+    live_dependencies.reserve.assert_called_once_with(
+        Usage(role.model, ESTIMATED_INPUT_TOKENS, role.max_output_tokens),
+        REQUEST.purpose,
     )
+    live_dependencies.settle.assert_not_called()
+    live_dependencies.release.assert_not_called()
 
 
 def test_command_reads_output_file() -> None:
@@ -445,6 +481,18 @@ def test_build_fake_client(llm_settings: LlmSettings) -> None:
     ledger_factory.assert_not_called()
 
 
+def test_build_rejects_unknown_explicit_mode(
+    llm_settings: LlmSettings,
+) -> None:
+    """Reject an unknown mode before making a ledger."""
+    ledger_factory = Mock()
+    with pytest.raises(ConfigError, match="unknown LLM mode 'unknown'"):
+        build_llm_client(
+            llm_settings, ledger_factory, mode="unknown", environ={}
+        )
+    ledger_factory.assert_not_called()
+
+
 def test_build_replay_client(
     llm_settings: LlmSettings, replay_path: Path, tmp_path: Path
 ) -> None:
@@ -526,3 +574,23 @@ def test_build_live_client(llm_settings: LlmSettings) -> None:
     )
     assert isinstance(client, LiveLlmClient)
     ledger_factory.assert_called_once_with()
+
+
+def test_default_live_opener_refuses_redirects(
+    llm_settings: LlmSettings, live_dependencies: Mock
+) -> None:
+    """Return no redirect request from the default opener's handler."""
+    client = LiveLlmClient(
+        ENDPOINT, DUMMY_KEY, llm_settings, live_dependencies
+    )
+    handler = next(
+        handler
+        for handler in client._open.__self__.handlers
+        if isinstance(handler, HTTPRedirectHandler)
+    )
+    assert (
+        handler.redirect_request(
+            Request(ENDPOINT), None, 302, "Found", {}, "https://other.invalid"
+        )
+        is None
+    )
