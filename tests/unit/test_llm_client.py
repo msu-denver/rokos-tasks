@@ -1,0 +1,528 @@
+"""
+File: test_llm_client.py
+Description: Tests LLM client requests, replies, failures, and selection.
+Author(s): Tyler Black
+"""
+
+import hashlib
+import io
+import json
+import subprocess
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+from unittest.mock import Mock
+from urllib.error import HTTPError, URLError
+
+import pytest
+
+from src.business.config_files import ConfigError
+from src.business.llm.budget import BudgetExceededError, BudgetLedger, Usage
+from src.business.llm.client import (
+    DEFAULT_MODE,
+    LIVE_CONFIRMATION,
+    MODES,
+    V1_PATH,
+    CommandLlmClient,
+    GenerationDisabledError,
+    LiveLlmClient,
+    LiveModeNotConfirmedError,
+    LlmReply,
+    LlmReplyError,
+    LlmRequest,
+    LlmUnavailableError,
+    RecordingLlmClient,
+    ReplayExhaustedError,
+    ReplayLlmClient,
+    build_llm_client,
+    chat_completions_url,
+    llm_mode,
+    parse_json_reply,
+)
+from src.business.llm.schemas import SMOKE_SCHEMA
+from src.business.llm.settings import LlmSettings, load_llm_settings
+
+ENDPOINT = "https://example.invalid"
+DUMMY_KEY = "unit-test-dummy-key"
+REQUEST = LlmRequest(
+    "smoke", "smoke", "System text", "User text", "smoke", SMOKE_SCHEMA
+)
+REPLY = {"reply": "ok"}
+LLM_MODE = "LLM_MODE"
+LLM_REPLAY_FILE = "LLM_REPLAY_FILE"
+CONFIRM_LIVE = "CONFIRM_LIVE"
+AZURE_ENDPOINT = "AZURE_OPENAI_ENDPOINT"
+AZURE_KEY = "AZURE_OPENAI_API_KEY"
+_, REPLAY_MODE, COMMAND_MODE, LIVE_MODE = MODES
+
+
+@pytest.fixture
+def llm_settings(monkeypatch: pytest.MonkeyPatch) -> LlmSettings:
+    """Use the checked-in settings for fake client calls."""
+    for name in (
+        "ROKOS_CONFIG_DIR",
+        "LLM_COMMAND",
+        "LLM_TOTAL_BUDGET_USD",
+        "LLM_DAILY_BUDGET_USD",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    return load_llm_settings()
+
+
+@pytest.fixture
+def live_dependencies() -> Mock:
+    """Keep a shared call log for the fake opener and budget ledger."""
+    ledger = Mock(spec=BudgetLedger)
+    ledger.attach_mock(Mock(), "open")
+    return ledger
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        ' {"reply": "ok"} ',
+        '```json\n{"reply": "ok"}\n```',
+        'Here it is: {"reply": "ok"}.',
+    ],
+)
+def test_parse_json_object(raw: str) -> None:
+    """Accept a JSON object, including fenced output and surrounding prose."""
+    assert parse_json_reply(raw) == REPLY
+
+
+@pytest.mark.parametrize(
+    ("raw", "message"),
+    [
+        ("no JSON here", "held no JSON object"),
+        ("}{", "held no JSON object"),
+        ('{"reply": }', "wasn't valid JSON"),
+        ('[{"reply": "ok"}]', "wasn't a JSON object"),
+    ],
+)
+def test_parse_invalid_json_reply(raw: str, message: str) -> None:
+    """Reject missing, malformed, and non-object JSON with distinct errors."""
+    with pytest.raises(LlmReplyError, match=message):
+        parse_json_reply(raw)
+
+
+@pytest.mark.parametrize("path", ["", V1_PATH])
+def test_chat_completions_url(path: str) -> None:
+    """Normalize an HTTPS endpoint and append the v1 path only once."""
+    assert chat_completions_url(f" {ENDPOINT}{path}/ ") == (
+        f"{ENDPOINT}{V1_PATH}/chat/completions"
+    )
+
+
+def test_insecure_endpoint() -> None:
+    """Reject an HTTP endpoint before a live client can send anything."""
+    with pytest.raises(
+        LiveModeNotConfirmedError, match="must be an https:// URL"
+    ):
+        chat_completions_url("http://example.invalid")
+
+
+def _live(settings: LlmSettings, dependencies: Mock) -> LiveLlmClient:
+    return LiveLlmClient(
+        ENDPOINT, DUMMY_KEY, settings, dependencies, opener=dependencies.open
+    )
+
+
+def _response(data: dict[str, Any]) -> io.BytesIO:
+    return io.BytesIO(json.dumps(data).encode())
+
+
+def test_live_request_and_usage(
+    llm_settings: LlmSettings, live_dependencies: Mock
+) -> None:
+    """Check strict request JSON and record usage after the fake request."""
+    live_dependencies.open.return_value = _response(
+        {
+            "choices": [{"message": {"content": json.dumps(REPLY)}}],
+            "usage": {
+                "prompt_tokens": 220,
+                "completion_tokens": 50,
+                "prompt_tokens_details": {"cached_tokens": 100},
+            },
+        }
+    )
+    role = llm_settings.role(REQUEST.role)
+    usage = Usage(role.model, 220, 50, 100)
+    assert _live(llm_settings, live_dependencies).complete(
+        REQUEST
+    ) == LlmReply(REPLY, usage)
+    request = live_dependencies.open.call_args.args[0]
+    assert request.full_url == f"{ENDPOINT}{V1_PATH}/chat/completions"
+    assert request.get_method() == "POST"
+    headers = {name.lower(): value for name, value in request.header_items()}
+    assert headers == {
+        "api-key": DUMMY_KEY,
+        "content-type": "application/json",
+    }
+    assert json.loads(request.data) == {
+        "model": role.deployment,
+        "messages": [
+            {"role": "system", "content": REQUEST.system},
+            {"role": "user", "content": REQUEST.user},
+        ],
+        "max_completion_tokens": role.max_output_tokens,
+        "reasoning_effort": role.reasoning_effort,
+        "response_format": {
+            "type": "json_schema",
+            "json_schema": {
+                "name": REQUEST.schema_name,
+                "schema": REQUEST.schema,
+                "strict": True,
+            },
+        },
+    }
+    live_dependencies.ensure_room.assert_called_once_with(role.model)
+    live_dependencies.open.assert_called_once_with(
+        request, timeout=llm_settings.live_timeout_seconds
+    )
+    live_dependencies.record.assert_called_once_with(usage, REQUEST.purpose)
+    assert [call[0] for call in live_dependencies.mock_calls] == [
+        "ensure_room",
+        "open",
+        "record",
+    ]
+
+
+def test_budget_exhaustion_prevents_request(
+    llm_settings: LlmSettings, live_dependencies: Mock
+) -> None:
+    """Propagate a budget failure before opening a request or charging it."""
+    live_dependencies.ensure_room.side_effect = BudgetExceededError(
+        "daily cap"
+    )
+    with pytest.raises(BudgetExceededError, match="daily cap"):
+        _live(llm_settings, live_dependencies).complete(REQUEST)
+    live_dependencies.open.assert_not_called()
+    live_dependencies.record.assert_not_called()
+
+
+def test_http_error_redacts_key(
+    llm_settings: LlmSettings, live_dependencies: Mock
+) -> None:
+    """Report the response code and redact an echoed key from the message."""
+    live_dependencies.open.side_effect = HTTPError(
+        ENDPOINT,
+        401,
+        "Unauthorized",
+        {},
+        io.BytesIO(f"Invalid key {DUMMY_KEY}".encode()),
+    )
+    with pytest.raises(
+        LlmUnavailableError, match=r"Azure replied 401: Invalid key \[key\]"
+    ) as caught:
+        _live(llm_settings, live_dependencies).complete(REQUEST)
+    assert DUMMY_KEY not in str(caught.value)
+    live_dependencies.record.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "error", [URLError("offline"), OSError("connection lost")]
+)
+def test_live_network_error(
+    llm_settings: LlmSettings, live_dependencies: Mock, error: OSError
+) -> None:
+    """Report opener failures without recording usage."""
+    live_dependencies.open.side_effect = error
+    with pytest.raises(LlmUnavailableError, match="Azure unreachable"):
+        _live(llm_settings, live_dependencies).complete(REQUEST)
+    live_dependencies.record.assert_not_called()
+
+
+def test_live_invalid_response_json(
+    llm_settings: LlmSettings, live_dependencies: Mock
+) -> None:
+    """Treat malformed response JSON as an upstream failure."""
+    live_dependencies.open.return_value = io.BytesIO(b"invalid")
+    with pytest.raises(LlmUnavailableError, match="Azure sent invalid JSON"):
+        _live(llm_settings, live_dependencies).complete(REQUEST)
+    live_dependencies.record.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("choices", "message"),
+    [
+        ([], "had no message"),
+        (None, "had no message"),
+        ([{}], "had no message"),
+        (
+            [{"finish_reason": "length", "message": {}}],
+            "hit max_output_tokens",
+        ),
+        (
+            [{"message": {"refusal": "cannot help"}}],
+            "the model refused: cannot help",
+        ),
+        ([{"message": {}}], "held no JSON object"),
+    ],
+)
+def test_live_unusable_choice(
+    llm_settings: LlmSettings,
+    live_dependencies: Mock,
+    choices: list[dict[str, Any]] | None,
+    message: str,
+) -> None:
+    """Report the reply problem after accounting for the completed call."""
+    live_dependencies.open.return_value = _response({"choices": choices})
+    with pytest.raises(LlmReplyError, match=message):
+        _live(llm_settings, live_dependencies).complete(REQUEST)
+    model = llm_settings.role(REQUEST.role).model
+    live_dependencies.record.assert_called_once_with(
+        Usage(model, 0, 0), REQUEST.purpose
+    )
+
+
+def test_command_reads_output_file() -> None:
+    """Substitute both paths, supply the prompt, and prefer the reply file."""
+
+    def run(
+        argv: list[str], **options: Any
+    ) -> subprocess.CompletedProcess[str]:
+        schema_arg, output_arg = argv[1:]
+        schema_path = Path(schema_arg.removeprefix("--schema="))
+        reply_path = Path(output_arg.removeprefix("--output="))
+        assert argv[0] == "fake-command"
+        assert (
+            json.loads(schema_path.read_text(encoding="utf-8"))
+            == REQUEST.schema
+        )
+        assert options == {
+            "input": (
+                f"{REQUEST.system}\n\n{REQUEST.user}\n\nReply with JSON only, "
+                "matching this JSON Schema:\n"
+                f"{json.dumps(REQUEST.schema, indent=2)}\n"
+            ),
+            "capture_output": True,
+            "text": True,
+            "timeout": 9,
+            "check": False,
+        }
+        reply_path.write_text(json.dumps(REPLY), encoding="utf-8")
+        return subprocess.CompletedProcess(argv, 0, stdout="not the reply")
+
+    client = CommandLlmClient(
+        ["fake-command", "--schema={schema}", "--output={output}"],
+        9,
+        run=run,
+    )
+    assert client.complete(REQUEST) == LlmReply(REPLY)
+
+
+@pytest.mark.parametrize("file_option", [[], ["{output}"]])
+def test_command_reads_stdout(file_option: list[str]) -> None:
+    """Read stdout when a reply file was omitted or never created."""
+    run = Mock(
+        return_value=subprocess.CompletedProcess(
+            [], 0, stdout=json.dumps(REPLY)
+        )
+    )
+    client = CommandLlmClient(["fake-command", *file_option], 9, run=run)
+    assert client.complete(REQUEST) == LlmReply(REPLY)
+    run.assert_called_once()
+
+
+@pytest.mark.parametrize("stderr", ["x" * 400 + "permission denied", None])
+def test_command_nonzero_exit(stderr: str | None) -> None:
+    """Include the exit code and only the tail of any stderr."""
+    run = Mock(return_value=subprocess.CompletedProcess([], 2, stderr=stderr))
+    with pytest.raises(LlmUnavailableError, match="exited 2") as caught:
+        CommandLlmClient(["fake-command"], 9, run=run).complete(REQUEST)
+    if stderr:
+        assert str(caught.value).endswith("permission denied")
+        assert stderr not in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    "error",
+    [subprocess.TimeoutExpired("fake-command", 9), OSError("unavailable")],
+)
+def test_command_could_not_run(error: Exception) -> None:
+    """Wrap command startup failures and timeouts as infrastructure errors."""
+    with pytest.raises(
+        LlmUnavailableError, match="the dry-run command failed"
+    ) as caught:
+        CommandLlmClient(
+            ["fake-command"], 9, run=Mock(side_effect=error)
+        ).complete(REQUEST)
+    assert caught.value.__cause__ is error
+
+
+def test_empty_command_stdout() -> None:
+    """Report a successful command that returned no usable reply."""
+    run = Mock(return_value=subprocess.CompletedProcess([], 0))
+    with pytest.raises(LlmReplyError, match="held no JSON object"):
+        CommandLlmClient(["fake-command"], 9, run=run).complete(REQUEST)
+
+
+@pytest.fixture
+def replay_path(tmp_path: Path) -> Path:
+    """Write two synthetic replies with different purposes."""
+    path = tmp_path / "source.json"
+    path.write_text(
+        json.dumps(
+            {
+                "exchanges": [
+                    {"purpose": "smoke", "reply": REPLY},
+                    {"purpose": "second", "reply": {"reply": "next"}},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_replay_order_and_exhaustion(replay_path: Path) -> None:
+    """Return replies in file order and report when there are no more."""
+    client = ReplayLlmClient(replay_path)
+    assert client.complete(REQUEST) == LlmReply(REPLY)
+    assert client.complete(replace(REQUEST, purpose="second")) == LlmReply(
+        {"reply": "next"}
+    )
+    with pytest.raises(ReplayExhaustedError, match="has no more replies"):
+        client.complete(REQUEST)
+
+
+def test_replay_purpose_mismatch(replay_path: Path) -> None:
+    """Report both purposes when the next recorded call differs."""
+    with pytest.raises(
+        ReplayExhaustedError,
+        match="expected a build call, the recording has smoke",
+    ):
+        ReplayLlmClient(replay_path).complete(
+            replace(REQUEST, purpose="build")
+        )
+
+
+def test_recording_writes_replayable_exchanges(tmp_path: Path) -> None:
+    """Write every exchange with its prompt digest to a new directory."""
+    path = tmp_path / "new" / "recording.json"
+    inner = Mock()
+    inner.complete.side_effect = [
+        LlmReply(REPLY, Usage("model", 1, 2)),
+        LlmReply({"reply": "next"}),
+    ]
+    recording = RecordingLlmClient(inner, path)
+    second = replace(REQUEST, purpose="second", user="Next")
+    assert recording.complete(REQUEST) == LlmReply(REPLY, Usage("model", 1, 2))
+    assert recording.complete(second) == LlmReply({"reply": "next"})
+    assert json.loads(path.read_text(encoding="utf-8")) == {
+        "exchanges": [
+            {
+                "role": req.role,
+                "purpose": req.purpose,
+                "prompt_sha256": hashlib.sha256(req.user.encode()).hexdigest(),
+                "reply": data,
+            }
+            for req, data in [(REQUEST, REPLY), (second, {"reply": "next"})]
+        ],
+    }
+    replay = ReplayLlmClient(path)
+    assert replay.complete(REQUEST) == LlmReply(REPLY)
+    assert replay.complete(second) == LlmReply({"reply": "next"})
+
+
+def test_llm_mode() -> None:
+    """Default to fake, normalize named modes, and reject unknown values."""
+    assert llm_mode({}) == DEFAULT_MODE
+    assert llm_mode({LLM_MODE: f" {REPLAY_MODE.upper()} "}) == REPLAY_MODE
+    with pytest.raises(
+        ConfigError, match="LLM_MODE must be one of .*'unknown'"
+    ):
+        llm_mode({LLM_MODE: "unknown"})
+
+
+def test_build_fake_client(llm_settings: LlmSettings) -> None:
+    """Disable generation by default without making a ledger."""
+    ledger_factory = Mock()
+    with pytest.raises(
+        GenerationDisabledError, match="no campaigns are generated"
+    ):
+        build_llm_client(llm_settings, ledger_factory, environ={})
+    ledger_factory.assert_not_called()
+
+
+def test_build_replay_client(
+    llm_settings: LlmSettings, replay_path: Path, tmp_path: Path
+) -> None:
+    """Select replay from an injected mapping and optionally record it."""
+    ledger_factory = Mock()
+    environ = {LLM_MODE: REPLAY_MODE, LLM_REPLAY_FILE: str(replay_path)}
+    client = build_llm_client(llm_settings, ledger_factory, environ=environ)
+    assert isinstance(client, ReplayLlmClient)
+    assert client.complete(REQUEST) == LlmReply(REPLY)
+
+    path = tmp_path / "record.json"
+    recording = build_llm_client(
+        llm_settings, ledger_factory, record_to=path, environ=environ
+    )
+    assert isinstance(recording, RecordingLlmClient)
+    assert recording.complete(REQUEST) == LlmReply(REPLY)
+    assert ReplayLlmClient(path).complete(REQUEST) == LlmReply(REPLY)
+    ledger_factory.assert_not_called()
+
+
+def test_build_replay_requires_path(llm_settings: LlmSettings) -> None:
+    """Give a configuration error when replay has no file."""
+    ledger_factory = Mock()
+    with pytest.raises(ConfigError, match="needs LLM_REPLAY_FILE"):
+        build_llm_client(
+            llm_settings, ledger_factory, mode=REPLAY_MODE, environ={}
+        )
+    ledger_factory.assert_not_called()
+
+
+def test_build_command_client(llm_settings: LlmSettings) -> None:
+    """Construct the command client without invoking it or making a ledger."""
+    ledger_factory = Mock()
+    client = build_llm_client(
+        llm_settings, ledger_factory, mode=COMMAND_MODE, environ={}
+    )
+    assert isinstance(client, CommandLlmClient)
+    ledger_factory.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("environ", "message"),
+    [
+        ({}, "set CONFIRM_LIVE"),
+        (
+            {CONFIRM_LIVE: LIVE_CONFIRMATION},
+            "needs AZURE_OPENAI_ENDPOINT and AZURE_OPENAI_API_KEY",
+        ),
+        (
+            {CONFIRM_LIVE: LIVE_CONFIRMATION, AZURE_ENDPOINT: ENDPOINT},
+            "needs AZURE_OPENAI_ENDPOINT and AZURE_OPENAI_API_KEY",
+        ),
+    ],
+)
+def test_build_live_requires_confirmation_and_credentials(
+    llm_settings: LlmSettings, environ: dict[str, str], message: str
+) -> None:
+    """Reject incomplete injected live configuration before making a ledger."""
+    ledger_factory = Mock()
+    with pytest.raises(LiveModeNotConfirmedError, match=message):
+        build_llm_client(
+            llm_settings, ledger_factory, mode=LIVE_MODE, environ=environ
+        )
+    ledger_factory.assert_not_called()
+
+
+def test_build_live_client(llm_settings: LlmSettings) -> None:
+    """Construct a live client with dummy credentials and an inert ledger."""
+    ledger_factory = Mock(return_value=Mock(spec=BudgetLedger))
+    client = build_llm_client(
+        llm_settings,
+        ledger_factory,
+        mode=LIVE_MODE,
+        environ={
+            CONFIRM_LIVE: LIVE_CONFIRMATION,
+            AZURE_ENDPOINT: ENDPOINT,
+            AZURE_KEY: DUMMY_KEY,
+        },
+    )
+    assert isinstance(client, LiveLlmClient)
+    ledger_factory.assert_called_once_with()
