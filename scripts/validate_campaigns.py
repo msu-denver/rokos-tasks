@@ -1,6 +1,7 @@
 """
 File: validate_campaigns.py
-Description: Validates all seed campaign JSON files against schema and rules.
+Description: Validates every committed campaign JSON file (hand-written
+    seeds and reviewed generated campaigns) against the schema and rules.
 Author(s): Tyler Black
 """
 
@@ -15,6 +16,11 @@ from src.business.campaigns.check_runner import (  # noqa: E402
     host_play_supported,
 )
 from src.business.campaigns.validator import CampaignValidator  # noqa: E402
+
+CAMPAIGN_DIRS = (
+    Path("content/campaigns/seed"),
+    Path("content/campaigns/generated"),
+)
 
 
 def validate_all_campaigns(paths: list[Path]) -> int:
@@ -56,8 +62,12 @@ def main(argv: list[str]) -> int:
     if len(argv) > 1:
         paths = [Path(arg) for arg in argv[1:]]
     else:
-        seed_dir = Path("content/campaigns/seed")
-        paths = sorted(seed_dir.rglob("*.json")) if seed_dir.exists() else []
+        paths = [
+            path
+            for folder in CAMPAIGN_DIRS
+            if folder.exists()
+            for path in sorted(folder.rglob("*.json"))
+        ]
     return validate_all_campaigns(paths)
 
 

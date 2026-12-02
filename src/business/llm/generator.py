@@ -1,0 +1,306 @@
+"""
+File: generator.py
+Description: The campaign generation pipeline (game-design §4.3): one plan
+    call, then for each stage a build call, an independent solver call
+    that sees only the player's prompt, and our validator in the runner
+    sandbox. A rejected stage gets one retry with the reasons; after that
+    the campaign is discarded. The LLM never decides whether its own work
+    passes.
+Author(s): Tyler Black
+"""
+
+from dataclasses import dataclass, field
+from typing import Any
+
+from src.business.campaigns.check_runner import CheckPlayer
+from src.business.campaigns.validator import CampaignValidator
+from src.business.difficulty import Difficulty
+from src.business.llm.client import LlmClient, LlmReplyError, LlmRequest
+from src.business.llm.prompts import PromptBuilder
+from src.business.llm.schemas import (
+    BUILD_SCHEMA,
+    PLAN_SCHEMA,
+    RETRY_SCHEMA,
+    SOLVER_SCHEMA,
+)
+from src.business.llm.settings import GenerationSettings
+
+PROGRAM_FIELDS = ("check_script", "reference_program", "broken_program")
+
+
+class CampaignRejectedError(Exception):
+    """A plan or stage failed every attempt, so the campaign is dropped."""
+
+
+@dataclass
+class GenerationResult:
+    """What one attempt at a campaign produced."""
+
+    tier: Difficulty
+    topic: str
+    campaign: dict[str, Any] | None = None
+    rejection: str | None = None
+    log: list[str] = field(default_factory=list)
+
+    @property
+    def accepted(self) -> bool:
+        """Return True if the campaign passed every check."""
+        return self.campaign is not None
+
+
+@dataclass(frozen=True)
+class _Stage:
+    """One finished stage and the solver program that passed it."""
+
+    data: dict[str, Any]
+    solver_program: str
+
+
+class CampaignGenerator:
+    """Writes one campaign with the LLM and keeps it only if it passes."""
+
+    def __init__(
+        self,
+        client: LlmClient,
+        prompts: PromptBuilder,
+        player: CheckPlayer,
+        settings: GenerationSettings,
+    ) -> None:
+        """Generate with ``client``; validate by playing with ``player``.
+
+        ``player`` must run programs in the runner sandbox, because
+        everything the LLM writes is untrusted.
+        """
+        self._client = client
+        self._prompts = prompts
+        self._player = player
+        self._settings = settings
+
+    def generate(self, tier: Difficulty, topic: str) -> GenerationResult:
+        """Generate and validate one campaign for ``tier`` about ``topic``.
+
+        Args:
+            tier: The difficulty tier.
+            topic: The topic our code picked.
+
+        Returns:
+            The result: the campaign if accepted, or why it was rejected.
+
+        Raises:
+            LlmUnavailableError, BudgetExceededError, RunnerUnavailableError:
+                Infrastructure failures; the caller stops generating.
+        """
+        result = GenerationResult(tier, topic)
+        try:
+            plan = self._plan(tier, topic, result.log)
+            stages = self._stages(tier, plan, result.log)
+        except CampaignRejectedError as rejected:
+            result.rejection = str(rejected)
+            return result
+        campaign = {
+            "title": plan["title"],
+            "difficulty": tier.value,
+            "stages": stages,
+        }
+        problems = CampaignValidator.validate_structure(campaign, topic)
+        if problems:
+            result.rejection = "; ".join(problems)
+            return result
+        result.campaign = campaign
+        return result
+
+    def _ask(
+        self, role: str, purpose: str, user: str, schema: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Make one call and return its JSON reply."""
+        request = LlmRequest(
+            role=role,
+            purpose=purpose,
+            system=self._prompts.system(),
+            user=user,
+            schema_name=purpose,
+            schema=schema,
+        )
+        return self._client.complete(request).data
+
+    def _plan(
+        self, tier: Difficulty, topic: str, log: list[str]
+    ) -> dict[str, Any]:
+        """Return a plan that fits the tier, retrying with the reasons."""
+        message = self._prompts.plan(tier, topic)
+        for attempt in range(self._settings.plan_retries + 1):
+            try:
+                plan = self._ask("plan", "plan", message, PLAN_SCHEMA)
+                problems = self._plan_problems(tier, plan)
+            except LlmReplyError as error:
+                problems = [f"the reply wasn't usable: {error}"]
+            if not problems:
+                log.append(f"plan: {plan['title']!r}")
+                return plan
+            log.append(f"plan attempt {attempt + 1} rejected: {problems}")
+            message = self._prompts.plan(tier, topic) + _feedback(problems)
+        raise CampaignRejectedError(f"plan: {'; '.join(problems)}")
+
+    def _plan_problems(
+        self, tier: Difficulty, plan: dict[str, Any]
+    ) -> list[str]:
+        """Return how ``plan`` breaks the tier's rules."""
+        stages = plan.get("stages")
+        if not isinstance(plan.get("title"), str) or not plan["title"]:
+            return ["the plan needs a title"]
+        if not isinstance(stages, list) or len(stages) != tier.stages:
+            return [
+                f"a {tier.label} campaign has exactly {tier.stages} stages"
+            ]
+        allowed = self._settings.tiers[tier].input_styles
+        problems = []
+        for number, stage in enumerate(stages, start=1):
+            if not isinstance(stage, dict) or stage.get("stage") != number:
+                problems.append(f"stages must be numbered 1 to {tier.stages}")
+            elif stage.get("input") not in allowed:
+                problems.append(
+                    f"Stage {number} uses input {stage.get('input')!r}; "
+                    f"{tier.label} allows only {', '.join(allowed)}"
+                )
+            elif not stage.get("prompt") or not stage.get("check_plan"):
+                problems.append(f"Stage {number} needs a prompt and plan")
+        return problems
+
+    def _stages(
+        self, tier: Difficulty, plan: dict[str, Any], log: list[str]
+    ) -> list[dict[str, Any]]:
+        """Build every stage in order, each extending the one before."""
+        built: list[dict[str, Any]] = []
+        previous: _Stage | None = None
+        for planned in plan["stages"]:
+            previous = self._stage(tier, plan, planned, previous, log)
+            built.append(previous.data)
+        return built
+
+    def _stage(
+        self,
+        tier: Difficulty,
+        plan: dict[str, Any],
+        planned: dict[str, Any],
+        previous: _Stage | None,
+        log: list[str],
+    ) -> _Stage:
+        """Build, solve, and validate one stage, with retries."""
+        number = planned["stage"]
+        stage = {
+            "stage": number,
+            "prompt": planned["prompt"],
+            "input": planned["input"],
+        }
+        previous_data = previous.data if previous else None
+        attempt = self._build(tier, plan, stage, previous_data)
+        for try_number in range(self._settings.stage_retries + 1):
+            stage.update(attempt)
+            solver = self._solve(stage["prompt"], previous)
+            problems = self._problems(stage, previous_data, solver)
+            if not problems:
+                log.append(f"Stage {number}: accepted")
+                return _Stage(_stage_record(stage), solver or "")
+            log.append(f"Stage {number} try {try_number + 1}: {problems}")
+            if try_number < self._settings.stage_retries:
+                attempt = self._retry(
+                    tier, plan, stage, previous_data, problems, solver
+                )
+        raise CampaignRejectedError(f"Stage {number}: {'; '.join(problems)}")
+
+    def _build(
+        self,
+        tier: Difficulty,
+        plan: dict[str, Any],
+        stage: dict[str, Any],
+        previous: dict[str, Any] | None,
+    ) -> dict[str, Any]:
+        """Ask for a stage's programs; an unusable reply leaves them empty."""
+        message = self._prompts.build(tier, plan, stage, previous)
+        try:
+            reply = self._ask("build", "build", message, BUILD_SCHEMA)
+            return _programs(reply)
+        except LlmReplyError as error:
+            return {**dict.fromkeys(PROGRAM_FIELDS, ""), "error": str(error)}
+
+    def _retry(
+        self,
+        tier: Difficulty,
+        plan: dict[str, Any],
+        stage: dict[str, Any],
+        previous: dict[str, Any] | None,
+        problems: list[str],
+        solver: str | None,
+    ) -> dict[str, Any]:
+        """Ask the generator to fix a rejected stage."""
+        message = self._prompts.retry(
+            tier, plan, stage, previous, stage, problems, solver
+        )
+        try:
+            reply = self._ask("build", "retry", message, RETRY_SCHEMA)
+            fixed = _programs(reply)
+            if isinstance(reply.get("prompt"), str) and reply["prompt"]:
+                fixed["prompt"] = reply["prompt"]
+            return fixed
+        except LlmReplyError as error:
+            return {**dict.fromkeys(PROGRAM_FIELDS, ""), "error": str(error)}
+
+    def _solve(self, prompt: str, previous: _Stage | None) -> str | None:
+        """Return the solver's program, or None if its reply was unusable."""
+        message = self._prompts.solver(
+            prompt, previous.solver_program if previous else None
+        )
+        try:
+            reply = self._ask("solver", "solver", message, SOLVER_SCHEMA)
+        except LlmReplyError:
+            return None
+        program = reply.get("program")
+        return program if isinstance(program, str) and program else None
+
+    def _problems(
+        self,
+        stage: dict[str, Any],
+        previous: dict[str, Any] | None,
+        solver: str | None,
+    ) -> list[str]:
+        """Return everything wrong with a stage, our validator deciding."""
+        if stage.get("error"):
+            return [f"the reply wasn't usable: {stage.pop('error')}"]
+        if solver is None:
+            return ["the independent solver's reply had no program"]
+        return CampaignValidator.stage_problems(
+            _stage_record(stage),
+            previous["reference_program"] if previous else None,
+            player=self._player,
+            solver_program=solver,
+        )
+
+
+def _programs(reply: dict[str, Any]) -> dict[str, Any]:
+    """Return the three programs from a build or retry reply.
+
+    Raises:
+        LlmReplyError: If any is missing or empty.
+    """
+    missing = [
+        name
+        for name in PROGRAM_FIELDS
+        if not isinstance(reply.get(name), str) or not reply[name].strip()
+    ]
+    if missing:
+        raise LlmReplyError(f"missing {', '.join(missing)}")
+    return {name: reply[name] for name in PROGRAM_FIELDS}
+
+
+def _stage_record(stage: dict[str, Any]) -> dict[str, Any]:
+    """Return a stage with exactly the campaign schema's fields."""
+    return {
+        key: stage[key]
+        for key in ("stage", "prompt", "input", *PROGRAM_FIELDS)
+    }
+
+
+def _feedback(problems: list[str]) -> str:
+    """Return the note appended to a plan that was sent back."""
+    lines = "\n".join(f"- {problem}" for problem in problems)
+    return f"\n\n## Your previous plan was rejected\n\n{lines}\n"

@@ -1,0 +1,469 @@
+"""
+File: client.py
+Description: LLM clients for each LLM_MODE. "fake" never generates.
+    "replay" plays back recorded replies (tests). "command" pipes each
+    prompt to a local command such as Codex, for free dry runs. "live"
+    calls Azure OpenAI's v1 chat completions with a strict JSON Schema,
+    and only after the budget ledger allows it; every live call's usage is
+    recorded. Any client can be wrapped to record replies for replay.
+Author(s): Tyler Black
+"""
+
+import hashlib
+import json
+import os
+import subprocess
+import tempfile
+import urllib.error
+import urllib.request
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Protocol
+
+from src.business.config_files import ConfigError
+from src.business.llm.budget import BudgetLedger, Usage
+from src.business.llm.settings import LlmSettings, RoleSettings
+
+MODES = ("fake", "replay", "command", "live")
+DEFAULT_MODE = "fake"
+V1_PATH = "/openai/v1"
+# The most of a command's or Azure's error text we repeat in a message.
+ERROR_SNIPPET = 300
+# The value CONFIRM_LIVE must hold before anything calls Azure.
+LIVE_CONFIRMATION = "yes"
+
+
+class LlmError(Exception):
+    """Base class for every LLM failure."""
+
+
+class LlmUnavailableError(LlmError):
+    """The model couldn't answer (network, HTTP error, timeout, command)."""
+
+
+class LlmReplyError(LlmError):
+    """The model answered, but not with JSON that fits the schema."""
+
+
+class GenerationDisabledError(LlmError):
+    """LLM_MODE is fake (the default), so nothing may be generated."""
+
+
+class LiveModeNotConfirmedError(LlmError):
+    """Live mode was asked for without the confirmation and credentials."""
+
+
+class ReplayExhaustedError(LlmError):
+    """A replay file ran out of replies, or the next one doesn't fit."""
+
+
+@dataclass(frozen=True)
+class LlmRequest:
+    """One call: which job it is, the messages, and the reply's schema."""
+
+    role: str
+    purpose: str
+    system: str
+    user: str
+    schema_name: str
+    schema: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class LlmReply:
+    """The parsed JSON reply, and its token usage when it cost money."""
+
+    data: dict[str, Any]
+    usage: Usage | None = None
+
+
+class LlmClient(Protocol):
+    """Anything that can answer an ``LlmRequest``."""
+
+    def complete(self, request: LlmRequest) -> LlmReply:
+        """Return the model's reply to ``request``."""
+
+
+def parse_json_reply(text: str) -> dict[str, Any]:
+    """Return the JSON object in ``text``, tolerating a Markdown fence.
+
+    Args:
+        text: The model's reply.
+
+    Returns:
+        The parsed object.
+
+    Raises:
+        LlmReplyError: If there is no JSON object in the text.
+    """
+    start, end = text.find("{"), text.rfind("}")
+    if start == -1 or end < start:
+        raise LlmReplyError("the reply held no JSON object")
+    try:
+        data = json.loads(text[start : end + 1])
+    except json.JSONDecodeError as error:
+        raise LlmReplyError(f"the reply wasn't valid JSON: {error}") from error
+    if not isinstance(data, dict):
+        raise LlmReplyError("the reply wasn't a JSON object")
+    return data
+
+
+def chat_completions_url(endpoint: str) -> str:
+    """Return the v1 chat completions URL for an Azure endpoint.
+
+    Args:
+        endpoint: ``https://<resource>.openai.azure.com``, with or without
+            a trailing ``/openai/v1``.
+
+    Returns:
+        The full chat completions URL.
+
+    Raises:
+        LiveModeNotConfirmedError: If the endpoint isn't an https URL.
+    """
+    base = endpoint.strip().rstrip("/")
+    if not base.startswith("https://"):
+        raise LiveModeNotConfirmedError(
+            "AZURE_OPENAI_ENDPOINT must be an https:// URL"
+        )
+    if not base.endswith(V1_PATH):
+        base += V1_PATH
+    return base + "/chat/completions"
+
+
+class LiveLlmClient:
+    """Calls Azure OpenAI. The ledger checks and records every call."""
+
+    def __init__(
+        self,
+        endpoint: str,
+        api_key: str,
+        settings: LlmSettings,
+        ledger: BudgetLedger,
+        opener: Callable[..., Any] = urllib.request.urlopen,
+    ) -> None:
+        """Call ``endpoint`` with ``api_key``, within ``ledger``'s caps."""
+        self._url = chat_completions_url(endpoint)
+        self._api_key = api_key
+        self._settings = settings
+        self._ledger = ledger
+        self._open = opener
+
+    def complete(self, request: LlmRequest) -> LlmReply:
+        """Send one request after the ledger allows it, and record it.
+
+        Args:
+            request: The call to make.
+
+        Returns:
+            The parsed reply and its usage.
+
+        Raises:
+            BudgetExceededError: If a cap is reached (nothing is sent).
+            UnknownModelPriceError: If the role's model has no price.
+            LlmUnavailableError: If Azure can't be reached or errors.
+            LlmReplyError: If the reply is cut off, refused, or not JSON.
+        """
+        role = self._settings.role(request.role)
+        self._ledger.ensure_room(role.model)
+        reply = self._post(self._body(request, role))
+        usage = self._usage(reply, role.model)
+        self._ledger.record(usage, request.purpose)
+        return LlmReply(self._content(reply), usage)
+
+    @staticmethod
+    def _body(request: LlmRequest, role: RoleSettings) -> dict[str, Any]:
+        """Return the chat completions request body."""
+        return {
+            "model": role.deployment,
+            "messages": [
+                {"role": "system", "content": request.system},
+                {"role": "user", "content": request.user},
+            ],
+            "max_completion_tokens": role.max_output_tokens,
+            "reasoning_effort": role.reasoning_effort,
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": request.schema_name,
+                    "schema": request.schema,
+                    "strict": True,
+                },
+            },
+        }
+
+    def _post(self, body: dict[str, Any]) -> dict[str, Any]:
+        """POST ``body`` and return the decoded reply."""
+        http_request = urllib.request.Request(
+            self._url,
+            data=json.dumps(body).encode(),
+            headers={
+                "Content-Type": "application/json",
+                "api-key": self._api_key,
+            },
+            method="POST",
+        )
+        try:
+            with self._open(
+                http_request, timeout=self._settings.live_timeout_seconds
+            ) as response:
+                return json.loads(response.read())
+        except urllib.error.HTTPError as error:
+            detail = error.read()[:ERROR_SNIPPET].decode(errors="replace")
+            raise LlmUnavailableError(
+                f"Azure replied {error.code}: {detail}"
+            ) from error
+        except (urllib.error.URLError, OSError) as error:
+            raise LlmUnavailableError(f"Azure unreachable: {error}") from error
+        except json.JSONDecodeError as error:
+            raise LlmUnavailableError("Azure sent invalid JSON") from error
+
+    @staticmethod
+    def _usage(reply: dict[str, Any], model: str) -> Usage:
+        """Return the token usage Azure reported."""
+        usage = reply.get("usage") or {}
+        details = usage.get("prompt_tokens_details") or {}
+        return Usage(
+            model=model,
+            tokens_in=int(usage.get("prompt_tokens", 0)),
+            tokens_out=int(usage.get("completion_tokens", 0)),
+            cached_tokens_in=int(details.get("cached_tokens") or 0),
+        )
+
+    @staticmethod
+    def _content(reply: dict[str, Any]) -> dict[str, Any]:
+        """Return the parsed JSON message, or explain why there is none."""
+        try:
+            choice = reply["choices"][0]
+            message = choice["message"]
+        except (KeyError, IndexError, TypeError) as error:
+            raise LlmReplyError("Azure's reply had no message") from error
+        if choice.get("finish_reason") == "length":
+            raise LlmReplyError(
+                "the reply hit max_output_tokens and was cut off"
+            )
+        if message.get("refusal"):
+            raise LlmReplyError(f"the model refused: {message['refusal']}")
+        return parse_json_reply(message.get("content") or "")
+
+
+class CommandLlmClient:
+    """Pipes each prompt to a local command (a free dry run, no ledger)."""
+
+    def __init__(
+        self,
+        argv: list[str],
+        timeout: float,
+        run: Callable[..., subprocess.CompletedProcess] = subprocess.run,
+    ) -> None:
+        """Run ``argv`` per call; see config/llm.toml [command]."""
+        self._argv = argv
+        self._timeout = timeout
+        self._run = run
+
+    def complete(self, request: LlmRequest) -> LlmReply:
+        """Run the command with the prompt on stdin and parse its reply.
+
+        Args:
+            request: The call to make.
+
+        Returns:
+            The parsed reply (no usage: dry runs cost nothing here).
+
+        Raises:
+            LlmUnavailableError: If the command fails or times out.
+            LlmReplyError: If it doesn't produce a JSON object.
+        """
+        prompt = (
+            f"{request.system}\n\n{request.user}\n\nReply with JSON only, "
+            "matching this JSON Schema:\n"
+            f"{json.dumps(request.schema, indent=2)}\n"
+        )
+        uses_file = any("{output}" in part for part in self._argv)
+        with tempfile.TemporaryDirectory() as folder:
+            schema_file = Path(folder) / "schema.json"
+            output_file = Path(folder) / "reply.txt"
+            schema_file.write_text(json.dumps(request.schema))
+            argv = [
+                part.replace("{schema}", str(schema_file)).replace(
+                    "{output}", str(output_file)
+                )
+                for part in self._argv
+            ]
+            stdout = self._call(argv, prompt)
+            text = (
+                output_file.read_text(encoding="utf-8")
+                if uses_file and output_file.exists()
+                else stdout
+            )
+        return LlmReply(parse_json_reply(text))
+
+    def _call(self, argv: list[str], prompt: str) -> str:
+        """Run the command; return its stdout or fail clearly."""
+        try:
+            completed = self._run(
+                argv,
+                input=prompt,
+                capture_output=True,
+                text=True,
+                timeout=self._timeout,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise LlmUnavailableError(
+                f"the dry-run command failed: {error}"
+            ) from error
+        if completed.returncode != 0:
+            tail = (completed.stderr or "")[-ERROR_SNIPPET:]
+            raise LlmUnavailableError(
+                f"the dry-run command exited {completed.returncode}: {tail}"
+            )
+        return completed.stdout or ""
+
+
+class ReplayLlmClient:
+    """Plays back recorded replies in order (for tests; costs nothing)."""
+
+    def __init__(self, path: Path) -> None:
+        """Load the recording at ``path`` (see RecordingLlmClient)."""
+        self._exchanges = list(
+            json.loads(path.read_text(encoding="utf-8"))["exchanges"]
+        )
+
+    def complete(self, request: LlmRequest) -> LlmReply:
+        """Return the next recorded reply.
+
+        Args:
+            request: The call being made; its purpose must match.
+
+        Returns:
+            The recorded reply.
+
+        Raises:
+            ReplayExhaustedError: If none is left or it's for another job.
+        """
+        if not self._exchanges:
+            raise ReplayExhaustedError("the replay file has no more replies")
+        exchange = self._exchanges.pop(0)
+        if exchange["purpose"] != request.purpose:
+            raise ReplayExhaustedError(
+                f"expected a {request.purpose} call, the recording has "
+                f"{exchange['purpose']}"
+            )
+        return LlmReply(exchange["reply"])
+
+
+class RecordingLlmClient:
+    """Wraps a client and saves every reply so it can be replayed."""
+
+    def __init__(self, inner: LlmClient, path: Path) -> None:
+        """Record ``inner``'s replies to the JSON file at ``path``."""
+        self._inner = inner
+        self._path = path
+        self._exchanges: list[dict[str, Any]] = []
+
+    def complete(self, request: LlmRequest) -> LlmReply:
+        """Answer with the inner client and save the exchange.
+
+        Args:
+            request: The call to make.
+
+        Returns:
+            The inner client's reply.
+        """
+        reply = self._inner.complete(request)
+        self._exchanges.append(
+            {
+                "role": request.role,
+                "purpose": request.purpose,
+                "prompt_sha256": hashlib.sha256(
+                    request.user.encode()
+                ).hexdigest(),
+                "reply": reply.data,
+            }
+        )
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        self._path.write_text(
+            json.dumps({"exchanges": self._exchanges}, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        return reply
+
+
+def llm_mode() -> str:
+    """Return LLM_MODE, defaulting to fake.
+
+    Returns:
+        One of ``MODES``.
+
+    Raises:
+        ConfigError: If LLM_MODE isn't a known mode.
+    """
+    mode = os.getenv("LLM_MODE", DEFAULT_MODE).strip().lower()
+    if mode not in MODES:
+        raise ConfigError(f"LLM_MODE must be one of {MODES}, got {mode!r}")
+    return mode
+
+
+def build_llm_client(
+    settings: LlmSettings,
+    ledger_factory: Callable[[], BudgetLedger],
+    mode: str | None = None,
+    record_to: Path | None = None,
+) -> LlmClient:
+    """Return the client for ``mode`` (LLM_MODE by default).
+
+    Live mode also needs the CONFIRM_LIVE confirmation,
+    AZURE_OPENAI_ENDPOINT, and AZURE_OPENAI_API_KEY in the environment.
+    Nothing ever falls back to live.
+
+    Args:
+        settings: The parsed config/llm.toml.
+        ledger_factory: Builds the budget ledger (live mode only).
+        mode: The mode to use instead of LLM_MODE.
+        record_to: Also save every reply to this replay file.
+
+    Returns:
+        The client.
+
+    Raises:
+        GenerationDisabledError: In fake mode.
+        LiveModeNotConfirmedError: If live mode isn't fully set up.
+        ConfigError: For replay mode without LLM_REPLAY_FILE.
+    """
+    mode = mode or llm_mode()
+    if mode == "fake":
+        raise GenerationDisabledError(
+            "LLM_MODE is fake, so no campaigns are generated"
+        )
+    if mode == "replay":
+        replay_file = os.getenv("LLM_REPLAY_FILE")
+        if not replay_file:
+            raise ConfigError("LLM_MODE=replay needs LLM_REPLAY_FILE")
+        client: LlmClient = ReplayLlmClient(Path(replay_file))
+    elif mode == "command":
+        client = CommandLlmClient(
+            settings.command, settings.command_timeout_seconds
+        )
+    else:
+        client = _live_client(settings, ledger_factory)
+    return RecordingLlmClient(client, record_to) if record_to else client
+
+
+def _live_client(
+    settings: LlmSettings, ledger_factory: Callable[[], BudgetLedger]
+) -> LiveLlmClient:
+    """Return a live client, or say exactly what's missing."""
+    if os.getenv("CONFIRM_LIVE") != LIVE_CONFIRMATION:
+        raise LiveModeNotConfirmedError(
+            "live mode spends real money: set CONFIRM_LIVE to "
+            f"{LIVE_CONFIRMATION} to confirm"
+        )
+    endpoint = os.getenv("AZURE_OPENAI_ENDPOINT", "")
+    api_key = os.getenv("AZURE_OPENAI_API_KEY", "")
+    if not endpoint or not api_key:
+        raise LiveModeNotConfirmedError(
+            "live mode needs AZURE_OPENAI_ENDPOINT and AZURE_OPENAI_API_KEY"
+        )
+    return LiveLlmClient(endpoint, api_key, settings, ledger_factory())

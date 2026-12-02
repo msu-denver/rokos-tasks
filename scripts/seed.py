@@ -1,6 +1,7 @@
 """
 File: seed.py
-Description: Seeds validated campaign files into the database.
+Description: Seeds validated campaign files into the database: the
+    hand-written seeds and the reviewed, committed generated campaigns.
 Author(s): Tyler Black
 """
 
@@ -29,11 +30,18 @@ DEFAULT_DATABASE_URL = (
 )
 
 
-def seed_campaigns(seed_dir: Path, database_url: str) -> int:
-    """Validate and upsert all seed campaigns into the database.
+SEED_DIR = Path("content/campaigns/seed")
+GENERATED_DIR = Path("content/campaigns/generated")
+
+
+def seed_campaigns(
+    directories: list[tuple[Path, str]], database_url: str
+) -> int:
+    """Validate and upsert campaign files into the database.
 
     Args:
-        seed_dir: Directory containing seed campaign JSON files.
+        directories: Each folder to load and the source it records
+            (``"seed"`` or ``"generated"``).
         database_url: Database connection string.
 
     Returns:
@@ -44,7 +52,11 @@ def seed_campaigns(seed_dir: Path, database_url: str) -> int:
     repo = CampaignRepository(session)
     try:
         loader = SeedLoader(repo)
-        loaded = loader.load_directory(seed_dir)
+        loaded = [
+            campaign
+            for directory, source in directories
+            for campaign in loader.load_directory(directory, source)
+        ]
         repo.commit()
         print(f"Successfully seeded {len(loaded)} campaign(s).")
         return 0
@@ -63,10 +75,13 @@ def seed_campaigns(seed_dir: Path, database_url: str) -> int:
 
 def main(argv: list[str]) -> int:
     """Entry point for the seed CLI utility."""
-    default_dir = Path("content/campaigns/seed")
-    seed_path = Path(argv[1]) if len(argv) > 1 else default_dir
+    directories = (
+        [(Path(argv[1]), "seed")]
+        if len(argv) > 1
+        else [(SEED_DIR, "seed"), (GENERATED_DIR, "generated")]
+    )
     db_url = os.getenv("DATABASE_URL", DEFAULT_DATABASE_URL)
-    return seed_campaigns(seed_path, db_url)
+    return seed_campaigns(directories, db_url)
 
 
 if __name__ == "__main__":  # pragma: no cover - thin CLI entrypoint

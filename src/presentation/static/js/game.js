@@ -30,6 +30,7 @@ const {set_submitting, set_input_style, stop_program} = init_run(
   () => editor.get_code(),
   show_console,
   stage_data.input_style,
+  stage_data.keys_turns_per_second,
 );
 
 function apply_run({run, stage, checkpoint, deadline}) {

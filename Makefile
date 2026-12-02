@@ -7,7 +7,8 @@
 PYTHON ?= python3
 LINT_PATHS = src tests scripts
 
-.PHONY: setup lint fmt test coverage check dev up down db runner migrate seed validate-campaigns
+.PHONY: setup lint fmt test coverage check dev up down db runner migrate seed validate-campaigns \
+	generate-campaigns generate-local llm-smoke llm-spend refill
 
 ## Install pinned dependencies.
 setup:
@@ -57,9 +58,39 @@ coverage: db runner
 seed: db
 	$(PYTHON) scripts/seed.py
 
-## Validate all seed campaign JSON files.
+## Validate every committed campaign file (seeds and generated).
 validate-campaigns:
 	$(PYTHON) scripts/validate_campaigns.py
+
+## ---- LLM (US11). Settings: config/llm.toml and config/README.md. ----
+## Generate campaigns with Azure. HUMANS ONLY: spends real credit, and
+## needs CONFIRM_LIVE, AZURE_OPENAI_ENDPOINT, and AZURE_OPENAI_API_KEY in
+## your shell. Needs `make runner db`. Writes to content/campaigns/generated/.
+## Example: make generate-campaigns TIER=hard COUNT=1
+generate-campaigns:
+	LLM_MODE=live $(PYTHON) scripts/generate_campaigns.py \
+		--tier $(TIER) --count $(or $(COUNT),1) $(if $(RECORD),--record $(RECORD))
+
+## The same pipeline as a free dry run on config/llm.toml's [command]
+## (Codex by default). Needs `make runner db`. No Azure, no ledger.
+## Example: make generate-local TIER=medium COUNT=1 OUT=/tmp/campaigns
+generate-local:
+	LLM_MODE=command $(PYTHON) scripts/generate_campaigns.py \
+		--tier $(TIER) --count $(or $(COUNT),1) \
+		$(if $(OUT),--out $(OUT)) $(if $(RECORD),--record $(RECORD))
+
+## One tiny live call that proves the Azure setup works (HUMANS ONLY).
+llm-smoke:
+	LLM_MODE=live $(PYTHON) scripts/llm_tools.py smoke
+
+## Print LLM spend per model and job, and what's left under the caps.
+llm-spend:
+	$(PYTHON) scripts/llm_tools.py spend
+
+## Run the background pool refill job (HUMANS ONLY: live mode). Pass the
+## same three variables as generate-campaigns through your shell.
+refill:
+	LLM_MODE=live docker compose --profile llm up --build refill
 
 ## What CI runs: lint, campaign validation, and coverage.
 check: lint validate-campaigns coverage
@@ -83,4 +114,4 @@ up:
 ## Stop and remove the Compose containers, web-dev included (plain
 ## `down` skips services in an inactive profile).
 down:
-	docker compose --profile dev down
+	docker compose --profile dev --profile llm down

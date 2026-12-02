@@ -58,6 +58,7 @@ services:
     volumes:
       - ./src:/app/src
       - ./content:/app/content:ro
+      - ./config:/app/config:ro
     depends_on:
       db:
         condition: service_healthy
@@ -67,6 +68,31 @@ services:
       DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://rokos:rokos@db:5432/rokos_tasks}
       SECRET_KEY: ${SECRET_KEY:-change-me-locally}
       LLM_MODE: ${LLM_MODE:-fake}
+      RUNNER_URL: ${RUNNER_URL:-http://runner:9000}
+    networks:
+      - default
+      - sandbox
+
+  # US11's background pool refill job: `make refill` (humans only). It
+  # does nothing unless LLM_MODE is live, and the Azure key comes only
+  # from the shell that starts it, never from a file.
+  refill:
+    profiles: ["llm"]
+    build: .
+    command: ["python", "scripts/refill_pool.py"]
+    volumes:
+      - ./config:/app/config:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      runner:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://rokos:rokos@db:5432/rokos_tasks}
+      LLM_MODE: ${LLM_MODE:-fake}
+      CONFIRM_LIVE: ${CONFIRM_LIVE:-}
+      AZURE_OPENAI_ENDPOINT: ${AZURE_OPENAI_ENDPOINT:-}
+      AZURE_OPENAI_API_KEY: ${AZURE_OPENAI_API_KEY:-}
       RUNNER_URL: ${RUNNER_URL:-http://runner:9000}
     networks:
       - default

@@ -1,0 +1,98 @@
+# File: llm.toml
+# Description: Which model does which job, what each model costs, the
+#     spending caps, and the command used for free local dry runs.
+# Author(s): Tyler Black
+#
+# Secrets never go here. The endpoint and key come only from the shell that
+# runs a live command (AZURE_OPENAI_ENDPOINT, AZURE_OPENAI_API_KEY); see
+# config/README.md.
+
+[budget]
+# Hard caps, enforced before every live call from the ledger in the
+# database. Azure for Students disables the whole subscription at $100, and
+# our cost is an estimate, so the total leaves a margin.
+# LLM_TOTAL_BUDGET_USD and LLM_DAILY_BUDGET_USD in the environment override
+# these for one run.
+total_usd = 85.0
+daily_usd = 10.0
+
+[live]
+# Seconds to wait for one Azure reply before giving up (no automatic
+# retries: a failed call is reported, never repeated in a loop).
+timeout_seconds = 240
+
+# One section per job. "deployment" is the Azure deployment name you created
+# in the portal; "model" is the model behind it (used to look up its price).
+# "reasoning_effort" is minimal, low, medium, or high (higher costs more
+# output tokens). "max_output_tokens" caps one reply, reasoning included.
+
+[roles.plan]      # the campaign outline and every stage's prompt
+deployment = "rokos-strong"
+model = "gpt-5.4"
+reasoning_effort = "medium"
+max_output_tokens = 16000
+
+[roles.build]     # one stage's check script, reference, and broken program
+deployment = "rokos-strong"
+model = "gpt-5.4"
+reasoning_effort = "medium"
+max_output_tokens = 32000
+
+[roles.solver]    # an independent program from the player-visible prompt
+deployment = "rokos-strong"
+model = "gpt-5.4"
+reasoning_effort = "medium"
+max_output_tokens = 16000
+
+[roles.smoke]     # `make llm-smoke`: one tiny call to prove the setup works
+deployment = "rokos-cheap"
+model = "gpt-5.4-nano"
+reasoning_effort = "minimal"
+max_output_tokens = 200
+
+# USD per 1M tokens, Azure Global Standard, North Central US, from the
+# Azure retail price API on 2026-12-02. Output includes reasoning tokens.
+# A model with no price here is refused in live mode.
+[prices."gpt-5.5"]
+input = 5.0
+cached_input = 0.5
+output = 30.0
+
+[prices."gpt-5.4"]
+input = 2.5
+cached_input = 0.25
+output = 15.0
+
+[prices."gpt-5.3-codex"]
+input = 1.75
+cached_input = 0.175
+output = 14.0
+
+[prices."gpt-5.4-mini"]
+input = 0.75
+cached_input = 0.075
+output = 4.5
+
+[prices."gpt-5.4-nano"]
+input = 0.2
+cached_input = 0.02
+output = 1.25
+
+[prices."gpt-5-mini"]
+input = 0.25
+cached_input = 0.025
+output = 2.0
+
+# LLM_MODE=command (`make generate-local`): free dry runs on a model you
+# already pay for, such as Codex on a ChatGPT plan. Each call runs this
+# command with the prompt on stdin. {schema} is replaced with a file holding
+# the reply's JSON Schema and {output} with a file the reply is read from;
+# without {output}, the reply is read from stdout. LLM_COMMAND in the
+# environment (a shell-style string) overrides it for one run.
+[command]
+argv = [
+    "codex", "exec", "--skip-git-repo-check", "--ephemeral",
+    "--sandbox", "read-only", "--model", "gpt-5.4-mini",
+    "--output-schema", "{schema}", "--output-last-message", "{output}", "-",
+]
+timeout_seconds = 600

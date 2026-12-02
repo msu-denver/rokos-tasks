@@ -22,7 +22,7 @@ from flask_login import current_user, login_required
 from werkzeug.wrappers import Response
 
 from src.business.campaign_selector import NoCampaignAvailableError
-from src.business.difficulty import Difficulty
+from src.business.difficulty import Difficulty, keys_turns_per_second
 from src.business.game_service import (
     ActiveRunExistsError,
     GameService,
@@ -116,7 +116,12 @@ def play(run_id: int) -> Response | str:
         abort(404)
 
     response = make_response(
-        render_template("game/play.html", stage=stage, run_id=run_id)
+        render_template(
+            "game/play.html",
+            stage=stage,
+            run_id=run_id,
+            keys_turns_per_second=keys_turns_per_second(),
+        )
     )
     response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
     response.headers["Cross-Origin-Embedder-Policy"] = "require-corp"

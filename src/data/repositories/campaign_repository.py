@@ -140,10 +140,10 @@ class CampaignRepository(BaseRepository[Campaign]):
         )
         return self._session.execute(stmt).scalar_one()
 
-    def recent_titles(self, difficulty: str, limit: int) -> list[str]:
-        """Return up to limit titles in the tier, newest first."""
+    def recent_slugs(self, difficulty: str, limit: int) -> list[str]:
+        """Return up to limit slugs in the tier, newest first."""
         stmt = (
-            select(Campaign.title)
+            select(Campaign.slug)
             .where(Campaign.difficulty == difficulty)
             .order_by(Campaign.created_at.desc(), Campaign.id.desc())
             .limit(limit)

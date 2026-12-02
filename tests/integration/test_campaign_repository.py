@@ -296,7 +296,7 @@ class TestCampaignRepository:
         assert repo.count_fresh_validated("medium") == 1
         assert repo.count_fresh_validated("impossible") == 0
 
-    def test_recent_titles(self, db_session: Session) -> None:
+    def test_recent_slugs(self, db_session: Session) -> None:
         """Filter by tier, sort by creation time, and apply the limit."""
         repo = CampaignRepository(db_session)
         now = datetime.now(UTC)
@@ -314,9 +314,12 @@ class TestCampaignRepository:
         other.created_at = now + timedelta(days=1)
         repo.add(other)
 
-        assert repo.recent_titles("beginner", limit=2) == ["Newest", "Middle"]
-        assert repo.recent_titles("beginner", limit=0) == []
-        assert repo.recent_titles("impossible", limit=2) == []
+        assert repo.recent_slugs("beginner", limit=2) == [
+            "beginner/newest",
+            "beginner/middle",
+        ]
+        assert repo.recent_slugs("beginner", limit=0) == []
+        assert repo.recent_slugs("impossible", limit=2) == []
 
     def test_cascade_delete(self, db_session: Session) -> None:
         """Verify deleting a campaign cascades to its stages."""
