@@ -19,6 +19,8 @@ _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
+from sqlalchemy.exc import SQLAlchemyError  # noqa: E402
+
 from src.business.campaigns.runner_player import (  # noqa: E402
     RunnerCheckPlayer,
 )
@@ -52,6 +54,11 @@ from src.data.database import db  # noqa: E402
 DEFAULT_OUT = _ROOT / "content" / "campaigns" / "generated"
 DEFAULT_DATABASE_URL = (
     "postgresql+psycopg://rokos:rokos@localhost:5433/rokos_tasks"
+)
+# Live runs record every call in the database, so it must be up first.
+DATABASE_DOWN = (
+    "The database isn't reachable, so spending can't be checked or "
+    "recorded. Start it with `make db`, and run `make migrate` once."
 )
 
 
@@ -120,8 +127,12 @@ def print_spend(mode: str) -> None:
     if mode != "live":
         print("Spent: $0 (not live mode).")
         return
-    ledger = build_budget_ledger(load_llm_settings())
-    total_left, today_left = ledger.remaining()
+    try:
+        ledger = build_budget_ledger(load_llm_settings())
+        total_left, today_left = ledger.remaining()
+    except SQLAlchemyError:
+        print(DATABASE_DOWN, file=sys.stderr)
+        return
     print(f"Budget left: ${total_left:.2f} total, ${today_left:.2f} today.")
 
 
@@ -153,6 +164,9 @@ def main(argv: list[str]) -> int:
         RunnerUnavailableError,
     ) as error:
         print(f"Stopped: {error}", file=sys.stderr)
+        return 1
+    except SQLAlchemyError:
+        print(f"Stopped: {DATABASE_DOWN}", file=sys.stderr)
         return 1
     finally:
         print_spend(mode)

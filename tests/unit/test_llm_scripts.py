@@ -308,3 +308,30 @@ def test_only_the_seed_folder_is_trusted(tmp_path: Path) -> None:
     assert seed.source_of(seed.SEED_DIR / "medium") == "seed"
     assert seed.source_of(seed.GENERATED_DIR) == "generated"
     assert seed.source_of(tmp_path) == "generated"
+
+
+def test_generate_reports_a_missing_database_in_one_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """With the database down, generation stops with a plain message."""
+    generator = ScriptedGenerator([SQLAlchemyError("connection refused")])
+
+    code, output = run_generate(tmp_path, generator, 1, capsys)
+
+    assert code == 1
+    assert "Stopped: The database isn't reachable" in output
+    assert "Traceback" not in output
+
+
+def test_print_spend_survives_a_missing_database(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The spend summary says the database is down instead of crashing."""
+    with patch.object(
+        generate_campaigns,
+        "build_budget_ledger",
+        side_effect=SQLAlchemyError("connection refused"),
+    ):
+        generate_campaigns.print_spend("live")
+
+    assert "make db" in capsys.readouterr().err
