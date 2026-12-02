@@ -9,8 +9,10 @@ Description: US11 acceptance tests for the campaign generation pipeline,
 Author(s): Tyler Black
 """
 
+import io
 import json
 import logging
+import urllib.error
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -20,7 +22,10 @@ from sqlalchemy.orm import Session
 
 from src.business.campaign_selector import CampaignSelector
 from src.business.campaigns.runner_player import RunnerCheckPlayer
-from src.business.campaigns.seed_loader import SeedLoader
+from src.business.campaigns.seed_loader import (
+    SeedLoader,
+    UntrustedCampaignError,
+)
 from src.business.difficulty import Difficulty
 from src.business.llm import client as llm_client
 from src.business.llm import refill
@@ -28,7 +33,9 @@ from src.business.llm.budget import BudgetExceededError, BudgetLedger
 from src.business.llm.client import (
     GenerationDisabledError,
     LiveLlmClient,
+    LlmRefusedError,
     LlmRequest,
+    LlmUnavailableError,
     ReplayLlmClient,
     build_llm_client,
 )
@@ -45,7 +52,6 @@ from src.business.runner_client import RunnerClient
 from src.data.repositories.campaign_repository import CampaignRepository
 from src.data.repositories.llm_usage_repository import LlmUsageRepository
 from src.data.repositories.run_repository import RunRepository
-from tests.conftest import requires_host_play
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "llm"
 
@@ -223,55 +229,90 @@ class FakeResponse:
         return self._body
 
 
-def test_live_call_is_recorded_and_capped(db_session: Session) -> None:
-    """AC4: every live call is priced and recorded; the cap stops calls.
+COMPLETION = {
+    "choices": [
+        {"finish_reason": "stop", "message": {"content": '{"reply": "ok"}'}}
+    ],
+    "usage": {"prompt_tokens": 1000, "completion_tokens": 150},
+}
+SMOKE_REQUEST = LlmRequest("smoke", "smoke", "s", "u", "smoke", SMOKE_SCHEMA)
 
-    Purpose: with a mocked Azure, a call writes a ledger row with its
-    tokens and cost, and once the cap is reached the next call is
-    refused before anything is sent.
-    Expected: one LlmUsageRecord, then BudgetExceededError with no call.
-    """
+
+def live_client(
+    db_session: Session, total_cap: float, opener: object
+) -> tuple[LiveLlmClient, BudgetLedger, LlmUsageRepository]:
+    """Return a live client on a mocked Azure, its ledger, and the rows."""
     settings = load_llm_settings()
     usage = LlmUsageRepository(db_session)
     ledger = BudgetLedger(
         usage,
         settings.prices,
-        total_cap_usd=0.01,
+        total_cap_usd=total_cap,
         daily_cap_usd=1.0,
         clock=lambda: datetime.now(UTC),
     )
+    client = LiveLlmClient(
+        "https://example.invalid", "test-key", settings, ledger, opener
+    )
+    return client, ledger, usage
+
+
+def test_live_call_is_recorded_and_capped(db_session: Session) -> None:
+    """AC4: every live call is priced and recorded; the cap stops calls.
+
+    Purpose: with a mocked Azure, a call reserves its worst case, then
+    settles to the real tokens and cost. A call whose worst case would
+    cross the cap is refused before anything is sent.
+    Expected: one settled ledger row, then BudgetExceededError, no send.
+    """
     sent: list[object] = []
 
     def opener(request: object, timeout: float) -> FakeResponse:
         sent.append(request)
-        return FakeResponse(
-            {
-                "choices": [
-                    {
-                        "finish_reason": "stop",
-                        "message": {"content": '{"reply": "ready"}'},
-                    }
-                ],
-                "usage": {"prompt_tokens": 1000, "completion_tokens": 2000},
-            }
-        )
+        return FakeResponse(COMPLETION)
 
-    client = LiveLlmClient(
-        "https://example.invalid", "test-key", settings, ledger, opener
-    )
-    request = LlmRequest("build", "build", "s", "u", "smoke", SMOKE_SCHEMA)
+    # Room for one worst-case smoke call, not two.
+    client, ledger, usage = live_client(db_session, 0.0005, opener)
 
-    reply = client.complete(request)
+    reply = client.complete(SMOKE_REQUEST)
 
-    assert reply.data == {"reply": "ready"}
-    assert len(sent) == 1
+    assert reply.data == {"reply": "ok"}
     assert usage.total_spent() == pytest.approx(
         ledger.cost_of(reply.usage), abs=1e-6
     )
-    assert usage.summary()[0][:3] == (settings.role("build").model, "build", 1)
+    assert usage.summary()[0][:3] == (reply.usage.model, "smoke", 1)
     with pytest.raises(BudgetExceededError):
-        client.complete(request)
+        client.complete(SMOKE_REQUEST)
     assert len(sent) == 1
+
+
+def test_refused_call_is_released_and_timeout_is_kept(
+    db_session: Session,
+) -> None:
+    """AC4: a refused call costs nothing; an unanswered one stays charged.
+
+    Purpose: an HTTP error means Azure charged nothing, so the
+    reservation is released; a timeout may have been charged, so its
+    worst-case reservation stays in the ledger.
+    Expected: zero spend after the refusal, the worst case after the
+    timeout.
+    """
+
+    def refuse(request: object, timeout: float) -> FakeResponse:
+        raise urllib.error.HTTPError("u", 429, "busy", {}, io.BytesIO(b""))
+
+    client, ledger, usage = live_client(db_session, 1.0, refuse)
+    with pytest.raises(LlmRefusedError):
+        client.complete(SMOKE_REQUEST)
+    assert usage.total_spent() == 0
+
+    def hang(request: object, timeout: float) -> FakeResponse:
+        raise TimeoutError("no answer")
+
+    client, ledger, usage = live_client(db_session, 1.0, hang)
+    with pytest.raises(LlmUnavailableError):
+        client.complete(SMOKE_REQUEST)
+    assert usage.total_spent() > 0
 
 
 def test_fake_mode_never_generates(
@@ -336,15 +377,16 @@ def campaign_from_recording(name: str) -> dict:
     }
 
 
-@requires_host_play
-def test_committed_generated_file_loads_as_generated(
-    tmp_path: Path, db_session: Session
+def test_committed_generated_file_loads_through_the_runner(
+    tmp_path: Path, db_session: Session, local_runner: str
 ) -> None:
-    """Reviewed, committed generated files load like seeds.
+    """AC6: committed generated files are validated in the runner.
 
     Purpose: `make seed` loads content/campaigns/generated/ with source
-    "generated", validating each file like a seed.
-    Expected: the campaign is stored as generated and validated.
+    "generated", playing every program through a runner-backed player,
+    and refuses to load one without it.
+    Expected: refused without a player; stored as generated and
+    validated with one.
     """
     folder = tmp_path / "beginner"
     folder.mkdir()
@@ -352,7 +394,13 @@ def test_committed_generated_file_loads_as_generated(
     (folder / "gen-etch-a-sketch-0001.json").write_text(json.dumps(campaign))
     repo = CampaignRepository(db_session)
 
-    loaded = SeedLoader(repo).load_directory(tmp_path, "generated")
+    loader = SeedLoader(repo)
+
+    with pytest.raises(UntrustedCampaignError):
+        loader.load_directory(tmp_path, "generated")
+    loaded = loader.load_directory(
+        tmp_path, "generated", RunnerCheckPlayer(RunnerClient(local_runner))
+    )
 
     assert [item.slug for item in loaded] == [
         "beginner/gen-etch-a-sketch-0001"

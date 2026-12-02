@@ -14,6 +14,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
+from sqlalchemy.exc import SQLAlchemyError
 
 from scripts import (
     generate_campaigns,
@@ -22,10 +23,12 @@ from scripts import (
     seed,
     validate_campaigns,
 )
+from src.business.campaigns.runner_player import RunnerCheckPlayer
 from src.business.difficulty import Difficulty
 from src.business.llm.budget import BudgetExceededError
 from src.business.llm.client import LlmUnavailableError
 from src.business.llm.generator import GenerationResult
+from src.business.runner_client import RunnerUnavailableError
 
 CAMPAIGN = {"title": "Tiny", "difficulty": "beginner", "stages": []}
 
@@ -234,3 +237,67 @@ def test_validate_campaigns_includes_generated_folder() -> None:
     assert Path("content/campaigns/generated") in (
         validate_campaigns.CAMPAIGN_DIRS
     )
+
+
+def test_llm_smoke_needs_live_mode(capsys: pytest.CaptureFixture[str]) -> None:
+    """The smoke test refuses to run unless LLM_MODE says live."""
+    with (
+        patch.object(llm_tools, "db", MagicMock()),
+        patch.object(llm_tools, "llm_mode", return_value="fake"),
+    ):
+        assert llm_tools.main(["smoke"]) == 1
+    assert "only with LLM_MODE live" in capsys.readouterr().err
+
+
+def test_refill_pass_survives_database_errors() -> None:
+    """A database failure (say, a bad insert) doesn't kill the worker."""
+    job = MagicMock()
+    job.run_pass.side_effect = SQLAlchemyError("insert failed")
+    with (
+        patch.object(refill_pool, "build_pool_refill_job", return_value=job),
+        patch.object(refill_pool, "db", MagicMock()) as fake_db,
+    ):
+        refill_pool.run_pass("http://runner:9000")
+    fake_db.remove.assert_called_once()
+
+
+def test_seed_plays_generated_files_in_the_runner(tmp_path: Path) -> None:
+    """Seeds load on the host; generated files get a runner player."""
+    (tmp_path / "x.json").write_text("{}")
+
+    assert seed.player_for("seed", tmp_path) is None
+    assert seed.player_for("generated", tmp_path / "empty") is None
+    player = seed.player_for("generated", tmp_path)
+    assert isinstance(player, RunnerCheckPlayer)
+
+
+def test_validate_plays_generated_files_in_the_runner(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Generated files validate through the runner; an outage says so."""
+    generated = validate_campaigns.GENERATED_DIR / "easy" / "x.json"
+    seed_file = tmp_path / "seed.json"
+    seed_file.write_text("{}")
+    calls = []
+
+    def fake_validate(path: Path, player: object = None) -> list[str]:
+        calls.append((path, player))
+        if player is not None:
+            raise RunnerUnavailableError("no runner")
+        return []
+
+    with patch.object(
+        validate_campaigns.CampaignValidator,
+        "validate_file",
+        side_effect=fake_validate,
+    ):
+        code = validate_campaigns.validate_all_campaigns(
+            [seed_file, generated]
+        )
+
+    assert code == 1
+    assert calls[0] == (seed_file, None)
+    assert isinstance(calls[1][1], RunnerCheckPlayer)
+    assert "start it with `make runner`" in capsys.readouterr().out
+    assert validate_campaigns.is_generated(generated)
+    assert not validate_campaigns.is_generated(seed_file)

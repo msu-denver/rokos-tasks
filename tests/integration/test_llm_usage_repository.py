@@ -88,3 +88,16 @@ def test_summary_groups_by_model_and_purpose(db_session: Session) -> None:
         ("gpt-5.4", "build", 1, 330, 0.25),
         ("gpt-5.4", "plan", 2, 330, 1.25),
     ]
+
+
+def test_settle_replaces_a_reservation(db_session: Session) -> None:
+    """A reservation's estimate is replaced by the real usage and cost."""
+    repo = LlmUsageRepository(db_session)
+    repo.lock_ledger()
+    reservation = repo.record("gpt-5.4", "build", 9000, 0, 32000, 0.5)
+
+    repo.settle(reservation, 1200, 200, 800, 0.015)
+
+    assert (reservation.tokens_in, reservation.cached_tokens_in) == (1200, 200)
+    assert reservation.tokens_out == 800
+    assert repo.total_spent() == 0.015
