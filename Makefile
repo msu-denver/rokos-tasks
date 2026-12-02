@@ -8,7 +8,8 @@ PYTHON ?= python3
 LINT_PATHS = src tests scripts
 
 .PHONY: setup lint fmt test coverage check dev up down db runner migrate seed validate-campaigns \
-	generate-campaigns generate-local llm-smoke llm-spend refill
+	generate-campaigns generate-local generate-campaigns-and-play llm-smoke \
+	llm-spend refill
 
 ## Install pinned dependencies.
 setup:
@@ -80,6 +81,25 @@ generate-local:
 	LLM_MODE=command $(PYTHON) scripts/generate_campaigns.py \
 		--tier $(TIER) --count $(or $(COUNT),1) \
 		$(if $(OUT),--out $(OUT)) $(if $(RECORD),--record $(RECORD))
+
+## One command to play a freshly generated campaign (HUMANS ONLY: spends
+## Azure credit). Starts db and runner, updates the database, reads the
+## endpoint and key from Azure (`az login` first; the key never touches a
+## file), generates one campaign for TIER, then starts the game on
+## http://localhost:8000. Example: make generate-campaigns-and-play TIER=easy
+AZURE_GROUP ?= rokos-tasks-rg
+AZURE_RESOURCE ?= rokos-tasks-openai-533e46
+generate-campaigns-and-play: db runner
+	$(PYTHON) -m alembic upgrade head
+	AZURE_OPENAI_ENDPOINT="$$(az cognitiveservices account show \
+		-g $(AZURE_GROUP) -n $(AZURE_RESOURCE) \
+		--query properties.endpoint -o tsv 2>/dev/null)" \
+	AZURE_OPENAI_API_KEY="$$(az cognitiveservices account keys list \
+		-g $(AZURE_GROUP) -n $(AZURE_RESOURCE) \
+		--query key1 -o tsv 2>/dev/null)" \
+	CONFIRM_LIVE=yes LLM_MODE=live $(PYTHON) scripts/generate_campaigns.py \
+		--tier $(or $(TIER),easy) --count $(or $(COUNT),1)
+	docker compose up --build web
 
 ## One tiny live call that proves the Azure setup works (HUMANS ONLY).
 llm-smoke:

@@ -335,3 +335,19 @@ def test_print_spend_survives_a_missing_database(
         generate_campaigns.print_spend("live")
 
     assert "make db" in capsys.readouterr().err
+
+
+def test_generate_fails_when_nothing_is_accepted(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """All rejected is a failure exit, so make stops before playing."""
+    rejected = GenerationResult(
+        Difficulty.EASY, "Jukebox", rejection="Stage 2: too weak"
+    )
+
+    code, output = run_generate(
+        tmp_path, ScriptedGenerator([rejected]), 1, capsys
+    )
+
+    assert code == generate_campaigns.NOTHING_ACCEPTED
+    assert "0 of 1 accepted." in output

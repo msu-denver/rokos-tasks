@@ -47,7 +47,20 @@ for common problems.
 
 ## 2. Quick start: get generated campaigns into your game
 
-Run these from the repo root on a branch that has US11. You need Docker running.
+**The one command.** You need Docker running and `az login` done (once). It
+generates one campaign and starts the game with it, so your next run on that
+tier plays it. This spends Azure credit.
+
+```bash
+make generate-campaigns-and-play TIER=easy
+```
+
+It starts the database and runner, updates the database, reads the endpoint
+and key from Azure for that command only, generates one campaign, and starts
+the game at http://localhost:8000. If the campaign is rejected, it stops and
+prints why instead of starting the game. Run it again to get another.
+
+The step-by-step way, when you want more control:
 
 1. Start the database and the runner, and bring the database up to date (once):
 

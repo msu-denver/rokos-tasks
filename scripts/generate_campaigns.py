@@ -55,6 +55,8 @@ DEFAULT_OUT = _ROOT / "content" / "campaigns" / "generated"
 DEFAULT_DATABASE_URL = (
     "postgresql+psycopg://rokos:rokos@localhost:5433/rokos_tasks"
 )
+# Exit code when every campaign was rejected.
+NOTHING_ACCEPTED = 2
 # Live runs record every call in the database, so it must be up first.
 DATABASE_DOWN = (
     "The database isn't reachable, so spending can't be checked or "
@@ -172,7 +174,9 @@ def main(argv: list[str]) -> int:
         print_spend(mode)
         db.remove()
     print(f"{accepted} of {args.count} accepted.")
-    return 0
+    # Nothing accepted is a failure, so a make target stops here instead
+    # of going on to play a pool with nothing new in it.
+    return 0 if accepted else NOTHING_ACCEPTED
 
 
 if __name__ == "__main__":  # pragma: no cover - thin CLI entrypoint
