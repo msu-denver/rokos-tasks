@@ -266,14 +266,49 @@ class CampaignValidator:
         previous_reference = None
         for stage in data["stages"]:
             prefix = f"[{filename}] Stage {stage['stage']}"
-            problems = check_script_problems(stage["check_script"])
-            if not problems:
-                problems = _StageCheck(
-                    player, stage, previous_reference
-                ).problems()
+            problems = cls.stage_problems(
+                stage, previous_reference, player=player
+            )
             errors.extend(f"{prefix}: {problem}" for problem in problems)
             previous_reference = stage["reference_program"]
         return errors
+
+    @classmethod
+    def stage_problems(
+        cls,
+        stage: dict,
+        previous_reference: str | None,
+        *,
+        player: CheckPlayer,
+        solver_program: str | None = None,
+    ) -> list[str]:
+        """Validate one stage and optionally grade its independent solver.
+
+        Args:
+            stage: Stage data with its check script and programs.
+            previous_reference: Previous stage's reference, if any.
+            player: Plays the stage's programs and check script.
+            solver_program: Independent solution, if supplied.
+
+        Returns:
+            Stage problems without a filename or stage number prefix.
+        """
+        problems = check_script_problems(stage["check_script"])
+        if problems:
+            return problems
+        problems = _StageCheck(player, stage, previous_reference).problems()
+        if problems or solver_program is None:
+            return problems
+        try:
+            verdict = player.grade(solver_program, stage["check_script"])
+        except CheckRunError as error:
+            return [str(error)]
+        if verdict["verdict"] != "pass":
+            return [
+                "the independent solver's program failed its check script "
+                f"({_describe(verdict)})."
+            ]
+        return []
 
     @classmethod
     def _schema_errors(cls, data: Any, filename: str) -> list[str]:
