@@ -6,10 +6,11 @@ Author(s): Tyler Black, Steph Rivera
 
 from collections.abc import Sequence
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from src.data.models.campaign import Campaign, Stage
+from src.data.models.game_run import GameRun
 from src.data.repositories.base_repository import BaseRepository
 
 
@@ -128,3 +129,23 @@ class CampaignRepository(BaseRepository[Campaign]):
             .distinct()
         )
         return set(self._session.scalars(query))
+
+    def count_fresh_validated(self, difficulty: str) -> int:
+        """Count validated campaigns in the tier with no game runs."""
+        used = select(GameRun.id).where(GameRun.campaign_id == Campaign.id)
+        stmt = select(func.count(Campaign.id)).where(
+            Campaign.difficulty == difficulty,
+            Campaign.status == "validated",
+            ~used.exists(),
+        )
+        return self._session.execute(stmt).scalar_one()
+
+    def recent_titles(self, difficulty: str, limit: int) -> list[str]:
+        """Return up to limit titles in the tier, newest first."""
+        stmt = (
+            select(Campaign.title)
+            .where(Campaign.difficulty == difficulty)
+            .order_by(Campaign.created_at.desc(), Campaign.id.desc())
+            .limit(limit)
+        )
+        return list(self._session.scalars(stmt))

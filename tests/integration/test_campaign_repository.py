@@ -5,12 +5,15 @@ Author(s): Tyler Black, Steph Rivera
 """
 
 import hashlib
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from src.business.difficulty import Difficulty
 from src.data.models.campaign import Campaign, Stage
+from src.data.models.game_run import GameRun
+from src.data.models.user import User
 from src.data.repositories.campaign_repository import CampaignRepository
 
 
@@ -260,6 +263,60 @@ class TestCampaignRepository:
 
         medium_list = repo.validated_for(Difficulty.MEDIUM)
         assert len(medium_list) == 0
+
+    def test_count_fresh_validated(self, db_session: Session) -> None:
+        """Count only validated campaigns in the tier never used in a run."""
+        repo = CampaignRepository(db_session)
+        repo.add(_make_campaign("beginner/fresh", "Fresh"))
+        used = repo.add(_make_campaign("beginner/played", "Played"))
+        quarantined = _make_campaign("beginner/quarantined", "Quarantined")
+        quarantined.status = "quarantined"
+        repo.add(quarantined)
+        repo.add(_make_campaign("medium/fresh", "Other Tier", "medium"))
+        player = User(username="PlayedCampaign", password_hash="unused")
+        db_session.add(player)
+        db_session.flush()
+        now = datetime.now(UTC)
+        db_session.add(
+            GameRun(
+                user_id=player.id,
+                campaign_id=used.id,
+                difficulty="beginner",
+                status="abandoned",
+                lives=4,
+                current_stage=1,
+                score=0,
+                started_at=now,
+                stage_started_at=now,
+                ended_at=now,
+            )
+        )
+
+        assert repo.count_fresh_validated("beginner") == 1
+        assert repo.count_fresh_validated("medium") == 1
+        assert repo.count_fresh_validated("impossible") == 0
+
+    def test_recent_titles(self, db_session: Session) -> None:
+        """Filter by tier, sort by creation time, and apply the limit."""
+        repo = CampaignRepository(db_session)
+        now = datetime.now(UTC)
+        newest = _make_campaign("beginner/newest", "Newest")
+        newest.created_at = now
+        newest.status = "quarantined"
+        repo.add(newest)
+        oldest = _make_campaign("beginner/oldest", "Oldest")
+        oldest.created_at = now - timedelta(days=2)
+        repo.add(oldest)
+        middle = _make_campaign("beginner/middle", "Middle")
+        middle.created_at = now - timedelta(days=1)
+        repo.add(middle)
+        other = _make_campaign("medium/newest", "Other Tier", "medium")
+        other.created_at = now + timedelta(days=1)
+        repo.add(other)
+
+        assert repo.recent_titles("beginner", limit=2) == ["Newest", "Middle"]
+        assert repo.recent_titles("beginner", limit=0) == []
+        assert repo.recent_titles("impossible", limit=2) == []
 
     def test_cascade_delete(self, db_session: Session) -> None:
         """Verify deleting a campaign cascades to its stages."""
