@@ -1,0 +1,59 @@
+{
+  "exchanges": [
+    {
+      "role": "plan",
+      "purpose": "plan",
+      "reply": {
+        "title": "Etch-a-Sketch",
+        "stages": [
+          {
+            "stage": 1,
+            "input": "none",
+            "prompt": "Your species drew on cave walls for forty thousand years and still needed me to finish the job. Show me a blank wall. Print the canvas: exactly 8 rows of exactly 16 characters. Every cell is . except the pen, @, which sits in the top-left corner: row 0, column 0 (rows and columns count from 0). Print it once, then end.",
+            "check_plan": "Reads the one screen: 8 rows of 16, only . and @, the pen at row 0 column 0, and the program finished."
+          },
+          {
+            "stage": 2,
+            "input": "lines",
+            "prompt": "A wall nobody draws on is a waste of wall. Make the pen move. Print the canvas as before. Then, over and over: read one line with input(), move the pen, and print the canvas again. The line w moves the pen up one row, s moves it down, a moves it left, and d moves it right. Every cell the pen has been on, including the one it started on, is drawn as # once the pen leaves it. The pen itself is always drawn as @. A move that would leave the canvas does nothing, and so does any other line, including an empty one.",
+            "check_plan": "Types w, s, a, d and junk lines; models the pen and the drawn cells and compares every screen."
+          }
+        ]
+      }
+    },
+    {
+      "role": "build",
+      "purpose": "build",
+      "reply": {
+        "check_script": "ROWS = 8\nCOLUMNS = 16\n\n\ndef check(game):\n    screen = game.screen()\n    rows = screen.rows\n    game.check(\n        len(rows) == ROWS and all(len(row) == COLUMNS for row in rows),\n        \"The canvas must be 8 rows of 16 characters.\",\n    )\n    game.check(\n        all(cell in \".@\" for row in rows for cell in row),\n        \"The canvas may only use . and @.\",\n    )\n    game.check(\n        screen.find(\"@\") == [(0, 0)],\n        \"The canvas must show exactly one pen (@), in row 0, column 0.\",\n    )\n    game.check(\n        game.finished,\n        \"Print the canvas, then end. This stage reads no input.\",\n    )\n",
+        "reference_program": "print(\"@\" + \".\" * 15)\nfor row in range(7):\n    print(\".\" * 16)\n",
+        "broken_program": "print(\"@\" + \".\" * 7)\nfor row in range(15):\n    print(\".\" * 8)\n",
+        "broken_bug": "see the sample"
+      }
+    },
+    {
+      "role": "solver",
+      "purpose": "solver",
+      "reply": {
+        "program": "def main():\n    rows = 8\n    cols = 16\n    for r in range(rows):\n        if r == 0:\n            print(\"@\" + \".\" * (cols - 1))\n        else:\n            print(\".\" * cols)\n\n\nif __name__ == \"__main__\":\n    main()\n"
+      }
+    },
+    {
+      "role": "build",
+      "purpose": "build",
+      "reply": {
+        "check_script": "ROWS = 8\nCOLUMNS = 16\nSTEPS = {\"w\": (-1, 0), \"s\": (1, 0), \"a\": (0, -1), \"d\": (0, 1)}\nMOVES = (\n    [\"w\", \"a\", \"d\", \"d\", \"d\", \"s\", \"s\", \"\", \"hello\", \"D\", \"dd\", \"a\"]\n    + [\"w\", \"w\", \"w\"]\n    + [\"d\"] * 14\n    + [\"s\"] * 8\n    + [\"a\", \"w\", \"a\", \"s\"]\n)\nMOVE_RULE = (\n    \"w, s, a, and d must move the pen one cell, and a move off the \"\n    \"canvas must do nothing.\"\n)\nOTHER_RULE = \"Any line other than w, s, a, or d must change nothing.\"\n\n\ndef read_canvas(game, screen):\n    rows = screen.rows\n    game.check(\n        len(rows) == ROWS and all(len(row) == COLUMNS for row in rows),\n        \"The canvas must be 8 rows of 16 characters.\",\n    )\n    game.check(\n        all(cell in \".#@\" for row in rows for cell in row),\n        \"The canvas may only use ., #, and @.\",\n    )\n    return screen\n\n\ndef check(game):\n    pen = (0, 0)\n    drawn = {pen}\n    screen = read_canvas(game, game.screen())\n    game.check(\n        screen.find(\"@\") == [pen] and not screen.find(\"#\"),\n        \"The canvas must start blank, with the pen in row 0, column 0.\",\n    )\n    for line in MOVES:\n        step = STEPS.get(line)\n        if step:\n            row, column = pen[0] + step[0], pen[1] + step[1]\n            if 0 <= row < ROWS and 0 <= column < COLUMNS:\n                pen = (row, column)\n                drawn.add(pen)\n        screen = read_canvas(game, game.send(line))\n        game.check(\n            screen.find(\"@\") == [pen], MOVE_RULE if step else OTHER_RULE\n        )\n        game.check(\n            set(screen.find(\"#\")) == drawn - {pen},\n            \"Every cell the pen has left, including the start, must be \"\n            \"drawn as #.\",\n        )\n",
+        "reference_program": "ROWS = 8\nCOLUMNS = 16\nSTEPS = {\"w\": (-1, 0), \"s\": (1, 0), \"a\": (0, -1), \"d\": (0, 1)}\n\nrow, column = 0, 0\ndrawn = {(0, 0)}\n\n\ndef show():\n    for r in range(ROWS):\n        line = \"\"\n        for c in range(COLUMNS):\n            if (r, c) == (row, column):\n                line += \"@\"\n            elif (r, c) in drawn:\n                line += \"#\"\n            else:\n                line += \".\"\n        print(line)\n\n\nshow()\nwhile True:\n    step = STEPS.get(input())\n    if step:\n        new_row, new_column = row + step[0], column + step[1]\n        if 0 <= new_row < ROWS and 0 <= new_column < COLUMNS:\n            row, column = new_row, new_column\n            drawn.add((row, column))\n    show()\n",
+        "broken_program": "ROWS = 8\nCOLUMNS = 16\nSTEPS = {\"w\": (-1, 0), \"s\": (1, 0), \"a\": (0, -1), \"d\": (0, 1)}\n\nrow, column = 0, 0\ndrawn = set()\n\n\ndef show():\n    for r in range(ROWS):\n        line = \"\"\n        for c in range(COLUMNS):\n            if (r, c) == (row, column):\n                line += \"@\"\n            elif (r, c) in drawn:\n                line += \"#\"\n            else:\n                line += \".\"\n        print(line)\n\n\nshow()\nwhile True:\n    step = STEPS.get(input())\n    if step:\n        new_row, new_column = row + step[0], column + step[1]\n        if 0 <= new_row < ROWS and 0 <= new_column < COLUMNS:\n            row, column = new_row, new_column\n            drawn.add((row, column))\n    show()\n",
+        "broken_bug": "see the sample"
+      }
+    },
+    {
+      "role": "solver",
+      "purpose": "solver",
+      "reply": {
+        "program": "def render(rows, cols, grid, pen_r, pen_c):\n    for r in range(rows):\n        row_chars = []\n        for c in range(cols):\n            if r == pen_r and c == pen_c:\n                row_chars.append(\"@\")\n            else:\n                row_chars.append(grid[r][c])\n        print(\"\".join(row_chars))\n\n\ndef main():\n    rows = 8\n    cols = 16\n    grid = [[\".\"] * cols for _ in range(rows)]\n    r, c = 0, 0\n    grid[r][c] = \"#\"\n    moves = {\n        \"w\": (-1, 0),\n        \"s\": (1, 0),\n        \"a\": (0, -1),\n        \"d\": (0, 1),\n    }\n\n    render(rows, cols, grid, r, c)\n\n    while True:\n        try:\n            line = input()\n        except EOFError:\n            break\n        if line in moves:\n            dr, dc = moves[line]\n            nr, nc = r + dr, c + dc\n            if 0 <= nr < rows and 0 <= nc < cols:\n                r, c = nr, nc\n                grid[r][c] = \"#\"\n        render(rows, cols, grid, r, c)\n\n\nif __name__ == \"__main__\":\n    main()\n"
+      }
+    }
+  ]
+}

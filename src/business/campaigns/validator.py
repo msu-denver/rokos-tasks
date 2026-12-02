@@ -147,6 +147,19 @@ def _describe(verdict: dict) -> str:
     return f"the program {verdict['reason']} at turn {verdict['turn']}"
 
 
+def _elapsed(verdict: dict, started: float) -> float:
+    """Return how long a grade took.
+
+    A runner-backed player reports the runner's own time, so the budget
+    doesn't count reaching the runner from the host (``docker compose
+    exec`` alone takes about half a second).
+    """
+    reported = verdict.get("elapsed_seconds")
+    if isinstance(reported, int | float) and not isinstance(reported, bool):
+        return float(reported)
+    return time.monotonic() - started
+
+
 def screen_program(screen: str) -> str:
     """Return a program that prints ``screen`` each time before input."""
     return _SCREEN_LOOP.format(screen=f"{screen!r}")
@@ -418,7 +431,7 @@ class _StageCheck:
         for attempt in range(1, CHECK_PASS_RUNS + 1):
             started = time.monotonic()
             verdict = self._player.grade(self._reference, self._script)
-            fastest = min(fastest, time.monotonic() - started)
+            fastest = min(fastest, _elapsed(verdict, started))
             if verdict["verdict"] != "pass":
                 return [
                     "reference_program failed its check script on run "

@@ -59,9 +59,14 @@ class RunnerClient:
             RunnerUnavailableError: If the runner couldn't grade.
             CheckScriptBrokenError: If the check script itself failed.
         """
-        return self._post(
+        verdict = self._post(
             "/grade", {"code": code, "check_script": check_script}
         )
+        elapsed = getattr(self._transport, "last_elapsed", None)
+        if elapsed is not None:
+            # How long the runner took, without any transport overhead.
+            verdict["elapsed_seconds"] = elapsed
+        return verdict
 
     def run(self, code: str, inputs: list[str]) -> dict:
         """Play ``code`` through ``inputs`` and return the runner's reply."""
