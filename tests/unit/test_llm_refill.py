@@ -11,6 +11,7 @@ from unittest.mock import Mock, call
 import pytest
 
 from src.business.difficulty import Difficulty
+from src.business.llm import refill
 from src.business.llm.budget import BudgetExceededError
 from src.business.llm.generator import CampaignGenerator, GenerationResult
 from src.business.llm.refill import (
@@ -56,6 +57,7 @@ def test_campaign_slug_is_content_stable() -> None:
 def test_factory_uses_recent_slugs_and_logs(
     settings: GenerationSettings,
     caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
     accepted: bool,
 ) -> None:
     """Forward recent slugs to the picker and log the generation outcome."""
@@ -74,7 +76,8 @@ def test_factory_uses_recent_slugs_and_logs(
     generator.generate.return_value = result
     factory = CampaignFactory(generator, pool, picker, settings)
 
-    with caplog.at_level(logging.INFO, logger="src.business.llm.refill"):
+    monkeypatch.setattr(logging.getLogger(refill.__name__), "disabled", False)
+    with caplog.at_level(logging.INFO, logger=refill.__name__):
         assert factory.generate(TIER) is result
 
     pool.recent_slugs.assert_called_once_with(
