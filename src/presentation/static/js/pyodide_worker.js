@@ -2,10 +2,19 @@
 File: pyodide_worker.js
 Description: Executes Python programs in a Web Worker, receives input
     through shared memory, and sends program screens to the game page.
-Author(s): Steph Rivera
+    Downloads Pyodide from the CDN, retrying a failed download, and names
+    the CDN when it can't be reached.
+Author(s): Steph Rivera, Tyler Black
 */
 
-import {loadPyodide} from "https://cdn.jsdelivr.net/pyodide/v0.28.3/full/pyodide.mjs";
+const PYODIDE_BASE = "https://cdn.jsdelivr.net/pyodide/v0.28.3/full/";
+// A blocked or dropped download gets this many tries, LOAD_RETRY_MS apart
+// (then twice that), before Run reports that Python is unavailable.
+const LOAD_ATTEMPTS = 3;
+const LOAD_RETRY_MS = 1000;
+const DOWNLOAD_ERROR =
+  "Python couldn't be downloaded from cdn.jsdelivr.net. Check your " +
+  "connection, or allow that site in your ad or privacy blocker.";
 
 const INPUT_STATE = 0;
 const INPUT_LENGTH = 1;
@@ -22,9 +31,31 @@ let tick_number = 0;
 let pending_screen = "";
 
 
+function wait(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+
+async function import_pyodide() {
+  // A static import that fails kills the worker with no message at all, so
+  // the download is a dynamic import that can be caught and retried. The
+  // query string keeps a failed attempt from being reused from cache.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const url = `${PYODIDE_BASE}pyodide.mjs?attempt=${attempt}`;
+      return (await import(url)).loadPyodide;
+    } catch (error) {
+      if (attempt >= LOAD_ATTEMPTS) throw new Error(DOWNLOAD_ERROR);
+      await wait(LOAD_RETRY_MS * attempt);
+    }
+  }
+}
+
+
 async function init_python() {
   try {
-    pyodide = await loadPyodide();
+    const loadPyodide = await import_pyodide();
+    pyodide = await loadPyodide({indexURL: PYODIDE_BASE});
 
     self.postMessage({
       type: "ready",

@@ -25,6 +25,15 @@ from src.data.models.game_run import GameRun
 from tests.conftest import requires_host_play
 from tests.e2e.support import selector, start_run, write_code
 
+WORKER_SOURCE = (
+    Path(__file__).resolve().parents[2]
+    / "src"
+    / "presentation"
+    / "static"
+    / "js"
+    / "pyodide_worker.js"
+)
+
 pytestmark = pytest.mark.e2e
 
 PYTHON_SECONDS = 60
@@ -794,3 +803,47 @@ def test_keys_run_and_submit_match(
     assert _text(browser, "game-verdict-heading") == "PASS"
     assert _text(browser, "game-verdict-frame") == run_screen
     _assert_idle(browser)
+
+
+@pytest.mark.e2e
+def test_blocked_python_download_names_the_cdn(
+    browser: webdriver.Chrome,
+    live_server: str,
+    db_session: Session,
+    seeded_beginner: int,
+    app: Flask,
+) -> None:
+    """US5: A Pyodide download that can't finish says where Python is from.
+
+    Purpose: when an ad blocker or the network stops the browser from
+    downloading Pyodide, Run retries, then names the CDN instead of an
+    unexplained error, and Submit still works.
+    Expected: the load error names cdn.jsdelivr.net; Submit is enabled.
+    """
+    worker = WORKER_SOURCE.read_text().replace(
+        "https://cdn.jsdelivr.net/pyodide/v0.28.3/full/",
+        # A closed local port: the download fails at once, like a blocker.
+        "http://127.0.0.1:9/pyodide/",
+    )
+
+    @app.before_request
+    def unreachable_cdn() -> Response | None:
+        """Serve a worker whose Pyodide download can't succeed."""
+        if request.path == "/static/js/pyodide_worker.js":
+            return Response(worker, mimetype="text/javascript")
+        return None
+
+    start_run(browser, live_server, db_session, "beginner")
+
+    # Three tries, one and then two seconds apart, before it gives up.
+    WebDriverWait(browser, 30).until(
+        expected_conditions.visibility_of_element_located(
+            selector("game-run-load-error")
+        )
+    )
+
+    message = _text(browser, "game-run-load-error")
+    assert "cdn.jsdelivr.net" in message
+    assert "unexpected error" not in message
+    assert _text(browser, "game-run") == "Python unavailable"
+    assert browser.find_element(*selector("game-submit")).is_enabled()
