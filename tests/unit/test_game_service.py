@@ -76,6 +76,40 @@ def test_selector_uses_validated_tier_pool_and_player_history(
     runs.last_started_by_user.assert_called_once_with(PLAYER_ID)
 
 
+@pytest.mark.parametrize(
+    ("history", "selected_id"),
+    [
+        ({}, 2),
+        ({2: NOW}, 3),
+        ({2: NOW, 3: EARLIER}, 1),
+        ({1: NOW, 2: NOW, 3: EARLIER}, 3),
+    ],
+)
+def test_selector_prefers_unplayed_generated_campaigns(
+    history: dict[int, datetime], selected_id: int
+) -> None:
+    """US11: an unplayed generated campaign beats an unplayed seed.
+
+    Seeds (lower IDs, loaded first) only fill gaps: once every generated
+    campaign is played, an unplayed seed comes next, and after that the
+    least recently started campaign of any kind.
+    """
+    campaigns = Mock(spec=CampaignRepository)
+    campaigns.validated_for.return_value = [
+        Campaign(id=1, source="seed"),
+        Campaign(id=3, source="generated"),
+        Campaign(id=2, source="generated"),
+    ]
+    runs = Mock(spec=RunRepository)
+    runs.last_started_by_user.return_value = history
+
+    selected = CampaignSelector(campaigns, runs).choose(
+        PLAYER_ID, Difficulty.EASY
+    )
+
+    assert selected.id == selected_id
+
+
 def test_selector_raises_when_tier_has_no_validated_campaigns() -> None:
     """Fail an empty selection without querying unrelated player history."""
     campaigns = Mock(spec=CampaignRepository)

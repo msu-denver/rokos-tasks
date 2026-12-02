@@ -119,7 +119,7 @@ styling. Reviewers rate a hard-coded value as MED
 | `src/data/` | SQLAlchemy models, repositories, Alembic migrations |
 | `src/runner/` | Sandbox service in its own container. **Security-sensitive.** |
 | `content/` | Seed campaigns, committed generated campaigns (`campaigns/generated/`), and Overlord dialogue (YAML) |
-| `config/` | Human-tuned settings: tier rules, LLM models, prices, caps, and prompts. Read [config/README.md](config/README.md) |
+| `config/` | Human-tuned settings: tier rules, LLM models, prices, caps, and prompts. Read [HOW_TO_CONFIG.md](HOW_TO_CONFIG.md) |
 | `tests/` | `unit/`, `integration/`, `runner/`, `e2e/` (Selenium) |
 
 ## Where to read more
