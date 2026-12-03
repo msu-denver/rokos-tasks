@@ -79,9 +79,11 @@ rules_per_stage = "2 to 3"
 prompt_words = 80
 first_stage_styles = ["lines"]
 guidance = """
-Simple state that changes with each input: counters, a small dictionary or
-list, a few commands. Edge cases are allowed when the prompt states them
-plainly (an unknown command changes nothing, a value can't go below zero).
+Every stage needs a small decision, or two pieces of state that affect each
+other (a door that blocks a move, a stock that limits a sale), not only a
+counter going up. A program that just tallies keystrokes belongs on Beginner.
+Edge cases are allowed when the prompt states them plainly (an unknown
+command changes nothing, a value can't go below zero).
 """
 shapes = [
     "a control panel for a device",
