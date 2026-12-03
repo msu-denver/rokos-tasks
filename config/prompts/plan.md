@@ -30,7 +30,7 @@ Allowed input styles for this tier: {{ gen.input_styles | join(", ") }}. Use no 
 - `stages`: exactly {{ tier.stages }} stages, numbered 1 to {{ tier.stages }}. Each has:
   - `stage`: its number.
   - `input`: its input style.
-  - `prompt`: the stage prompt, in the Overlord's voice, stating every rule exactly.
+  - `prompt`: the stage prompt, in the shape and voice described above: attitude, the goal (Stage 1 names the whole project and its arc), then every rule exactly.
   - `check_plan`: two to four plain sentences for the engineer who writes the check script: what the check sends, what it reads, and which rules it tests. This is never shown to the player.
 
-Plan the whole arc first. Stage 1 is small (often static, with input style `none`). Each later stage adds one clear mechanic that a check can test through the screen alone. A stage that reads input should keep reading it (a loop) whenever that lets one run of the check test every rule; a stage that reads one line and exits can only be tested with one line. Make sure every stage can be tested deterministically even if the player's program uses randomness the prompt allows.
+Plan the whole arc first: pick one recognizable thing to build (a vending machine, a microwave panel, a game of Pong), so every stage's goal is a visible piece of it. Stage 1 is small (often static, with input style `none`). Each later stage adds one clear mechanic that a check can test through the screen alone. A stage that reads input should keep reading it (a loop) whenever that lets one run of the check test every rule; a stage that reads one line and exits can only be tested with one line. Make sure every stage can be tested deterministically even if the player's program uses randomness the prompt allows.
