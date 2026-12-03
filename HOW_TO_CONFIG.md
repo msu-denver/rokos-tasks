@@ -123,7 +123,8 @@ them. Commit at least one per tier.
 | Resource group | `rokos-tasks-rg` |
 | Resource (Azure OpenAI) | `rokos-tasks-openai-533e46`, region **North Central US** |
 | Endpoint | `https://rokos-tasks-openai-533e46.openai.azure.com/` |
-| Deployment `rokos-strong` | gpt-5.4 (2026-03-05), Global Standard, 100K tokens/minute. Used for plan, build, and solver |
+| Deployment `rokos-terra` | gpt-5.6-terra (2026-07-09), Global Standard, 100K tokens/minute. Used for plan, build, and solver. It's also offered in Codex on a ChatGPT plan, so `make generate-local` dry runs use the exact same model |
+| Deployment `rokos-strong` | gpt-5.4 (2026-03-05), Global Standard, 100K tokens/minute. Not used now; kept as an alternative |
 | Deployment `rokos-cheap` | gpt-5.4-nano (2026-03-17), Global Standard, 50K tokens/minute. Used for `make llm-smoke` |
 
 **Region policy:** the student subscription only allows these regions:

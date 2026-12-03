@@ -28,20 +28,20 @@ timeout_seconds = 600
 # output tokens). "max_output_tokens" caps one reply, reasoning included.
 
 [roles.plan]      # the campaign outline and every stage's prompt
-deployment = "rokos-strong"
-model = "gpt-5.4"
+deployment = "rokos-terra"
+model = "gpt-5.6-terra"
 reasoning_effort = "medium"
 max_output_tokens = 16000
 
 [roles.build]     # one stage's check script, reference, and broken program
-deployment = "rokos-strong"
-model = "gpt-5.4"
+deployment = "rokos-terra"
+model = "gpt-5.6-terra"
 reasoning_effort = "medium"
 max_output_tokens = 32000
 
 [roles.solver]    # an independent program from the player-visible prompt
-deployment = "rokos-strong"
-model = "gpt-5.4"
+deployment = "rokos-terra"
+model = "gpt-5.6-terra"
 reasoning_effort = "medium"
 max_output_tokens = 16000
 
@@ -54,6 +54,13 @@ max_output_tokens = 200
 # USD per 1M tokens, Azure Global Standard, North Central US, from the
 # Azure retail price API on 2026-12-02. Output includes reasoning tokens.
 # A model with no price here is refused in live mode.
+# gpt-5.6-terra also bills prompt-cache writes ($2.50 per 1M); input is
+# priced at that rate so the ledger never under-estimates.
+[prices."gpt-5.6-terra"]
+input = 2.5
+cached_input = 0.2
+output = 12.0
+
 [prices."gpt-5.5"]
 input = 5.0
 cached_input = 0.5

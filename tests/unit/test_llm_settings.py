@@ -49,13 +49,13 @@ def test_real_llm_settings() -> None:
     assert {"{schema}", "{output}"} <= set(config.command)
     assert config.roles == {
         "plan": settings.RoleSettings(
-            "rokos-strong", "gpt-5.4", "medium", 16000
+            "rokos-terra", "gpt-5.6-terra", "medium", 16000
         ),
         "build": settings.RoleSettings(
-            "rokos-strong", "gpt-5.4", "medium", 32000
+            "rokos-terra", "gpt-5.6-terra", "medium", 32000
         ),
         "solver": settings.RoleSettings(
-            "rokos-strong", "gpt-5.4", "medium", 16000
+            "rokos-terra", "gpt-5.6-terra", "medium", 16000
         ),
         "smoke": settings.RoleSettings(
             "rokos-cheap", "gpt-5.4-nano", "minimal", 200
@@ -63,6 +63,7 @@ def test_real_llm_settings() -> None:
     }
     assert all(role.model in config.prices for role in config.roles.values())
     assert config.prices["gpt-5.4"] == ModelPrice(2.5, 15.0, 0.25)
+    assert config.prices["gpt-5.6-terra"] == ModelPrice(2.5, 12.0, 0.2)
     assert config.prices["gpt-5.4-nano"] == ModelPrice(0.2, 1.25, 0.02)
 
 
