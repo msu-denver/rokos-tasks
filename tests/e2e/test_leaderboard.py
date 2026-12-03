@@ -123,11 +123,8 @@ def test_start_screen_links_to_the_leaderboard(
     browser: webdriver.Chrome, live_server: str, db_session: Session
 ) -> None:
     """US9: a logged-in player reaches the leaderboard from Start a run."""
-    # Not a common name: with "Starter" and this password, headless Chrome
-    # stopped delivering clicks after login (it looks like its
-    # leaked-password warning), on every page and element.
     AuthService(UserRepository(db_session)).register(
-        "BoardVisitor", PASSWORD, PASSWORD
+        "Starter", PASSWORD, PASSWORD
     )
     browser.get(f"{live_server}/login")
     ready = WebDriverWait(browser, 10)
@@ -135,7 +132,7 @@ def test_start_screen_links_to_the_leaderboard(
         expected_conditions.visibility_of_element_located(
             selector("login-username")
         )
-    ).send_keys("BoardVisitor")
+    ).send_keys("Starter")
     browser.find_element(*selector("login-password")).send_keys(PASSWORD)
     browser.find_element(*selector("login-submit")).click()
 
@@ -221,3 +218,36 @@ def test_winning_outside_the_top_twenty_shows_the_run_under_the_table(
         points = box.find_element(*selector("leaderboard-your-points"))
         assert (rank.text, points.text) == ("#21", total)
     assert len(browser.find_elements(*selector("leaderboard-your-score"))) == 2
+
+
+@pytest.mark.e2e
+def test_phone_keeps_names_on_one_line_and_scrolls_the_table(
+    browser: webdriver.Chrome,
+    live_server: str,
+    db_session: Session,
+    seeded_beginner: int,
+) -> None:
+    """On a phone the table scrolls in its section; nothing else moves.
+
+    The longest username (20 characters) stays on one line, so its row
+    is as tall as any other, and the page itself never scrolls sideways.
+    """
+    longest = add_player(db_session, "Grace_Hopper_1906_ab")
+    short = add_player(db_session, "Ada")
+    add_run(db_session, longest.id, seeded_beginner, score=1756)
+    add_run(db_session, short.id, seeded_beginner, score=1022)
+    db_session.commit()
+    browser.execute_cdp_cmd(
+        "Emulation.setDeviceMetricsOverride",
+        {"width": 375, "height": 700, "deviceScaleFactor": 1, "mobile": True},
+    )
+
+    browser.get(f"{live_server}/leaderboard")
+    overall = _overall(browser)
+
+    long_row, short_row = overall.find_elements(*selector("leaderboard-row"))
+    assert long_row.rect["height"] == short_row.rect["height"]
+    assert browser.execute_script(
+        "const page = document.scrollingElement;"
+        "return page.scrollWidth === page.clientWidth;"
+    )

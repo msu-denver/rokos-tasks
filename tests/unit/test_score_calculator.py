@@ -29,17 +29,26 @@ from src.business.score_calculator import ScoreCalculator
 def test_stage_points(
     seconds: int, difficulty: Difficulty, expected: int
 ) -> None:
-    """Verify tier scoring at zero, full time, and fractional points.
+    """Verify the points for passing a stage on each tier.
 
-    Stage points apply the tier multiplier to the base plus time bonus.
-    The returned score matches the expected whole points for each tier.
+    Purpose: check the stage points rule in game-design 3.3.
+    Functionality tested: stage points with no time left, with the full
+    Beginner time left, and with each tier's multiplier, including one
+    that gives fractional points.
+    Expected outcome: (100 + seconds left * 2) times the multiplier,
+    rounded down to whole points.
     """
     assert ScoreCalculator.stage_points(seconds, difficulty) == expected
 
 
 @pytest.mark.blackbox
 def test_negative_remaining_time_is_rejected() -> None:
-    """Verify stage points validate the time and reject negative seconds."""
+    """Verify stage points reject an impossible amount of time left.
+
+    Purpose: check that a stage can't be scored with negative time.
+    Functionality tested: stage points with -1 seconds remaining.
+    Expected outcome: a ValueError is raised.
+    """
     with pytest.raises(ValueError):
         ScoreCalculator.stage_points(-1, Difficulty.BEGINNER)
 
@@ -49,9 +58,13 @@ def test_negative_remaining_time_is_rejected() -> None:
     ("elapsed", "expected"), [(0, 240), (80.5, 159), (240, 0), (241, 0)]
 )
 def test_seconds_remaining(elapsed: float, expected: int) -> None:
-    """Verify the countdown at start, mid-stage, expiry, and after expiry.
+    """Verify the seconds left on a stage's countdown.
 
-    The remaining time rounds down and stays at zero after the limit.
+    Purpose: check the time that feeds the stage points rule in
+    game-design 3.3.
+    Functionality tested: the countdown at the start, part-way through,
+    exactly at the limit, and after the limit.
+    Expected outcome: whole seconds rounded down, never below zero.
     """
     started = datetime(2026, 11, 18, tzinfo=UTC)
     now = started + timedelta(seconds=elapsed)

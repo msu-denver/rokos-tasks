@@ -140,7 +140,8 @@ class RunRepository(BaseRepository[GameRun]):
     def top_scores(self, difficulty: str | None, limit: int) -> list[ScoreRow]:
         """List the highest-scoring won runs, overall or for one tier.
 
-        Ties go to the earlier finish, then the lower run id.
+        Ties go to the earlier finish, then the lower run id. A won run
+        with no finish time has no place in that order and is left out.
 
         Args:
             difficulty: A tier value, or None for every tier.
@@ -158,7 +159,7 @@ class RunRepository(BaseRepository[GameRun]):
                 GameRun.ended_at,
             )
             .join(User, User.id == GameRun.user_id)
-            .where(GameRun.status == "won")
+            .where(GameRun.status == "won", GameRun.ended_at.is_not(None))
             .order_by(
                 GameRun.score.desc(), GameRun.ended_at.asc(), GameRun.id.asc()
             )
@@ -195,7 +196,9 @@ class RunRepository(BaseRepository[GameRun]):
         query = (
             select(func.count())
             .select_from(GameRun)
-            .where(GameRun.status == "won", ahead)
+            .where(
+                GameRun.status == "won", GameRun.ended_at.is_not(None), ahead
+            )
         )
         if difficulty is not None:
             query = query.where(GameRun.difficulty == difficulty)

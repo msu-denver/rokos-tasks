@@ -12,39 +12,27 @@ from pathlib import Path
 
 import pytest
 from selenium import webdriver
-from selenium.common.exceptions import StaleElementReferenceException
-from selenium.webdriver.support import expected_conditions
 from selenium.webdriver.support.ui import WebDriverWait
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from src.data.models.game_run import GameRun
 from tests.conftest import requires_host_play
-from tests.e2e.support import selector, start_run, write_code
+from tests.e2e.support import (
+    TRAFFIC,
+    VERDICT_SECONDS,
+    selector,
+    start_run,
+    submit,
+    wait_for_result,
+    write_code,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 SEEDS = ROOT / "content/campaigns/seed"
 PONG = json.loads((SEEDS / "medium/pong.json").read_text("utf-8"))
-TRAFFIC = json.loads(
-    (SEEDS / "beginner/traffic_light.json").read_text("utf-8")
-)
 PONG_STAGE_1 = PONG["stages"][0]["reference_program"]
 CRASH = "1 / 0\n"
-VERDICT_SECONDS = 10
-
-
-def _submit(browser: webdriver.Chrome) -> None:
-    """Click Submit and wait until the button is idle or the page reloads."""
-    button = browser.find_element(*selector("game-submit"))
-    button.click()
-
-    def idle(_driver: webdriver.Chrome) -> bool:
-        try:
-            return button.get_attribute("textContent") == "Submit"
-        except StaleElementReferenceException:
-            return True  # The run ended and the page reloaded.
-
-    WebDriverWait(browser, VERDICT_SECONDS).until(idle)
 
 
 def _editor_code(browser: webdriver.Chrome) -> str:
@@ -68,14 +56,6 @@ def _run_id(browser: webdriver.Chrome) -> int:
     return int(browser.current_url.rsplit("/", 1)[1])
 
 
-def _wait_for_result(browser: webdriver.Chrome) -> None:
-    WebDriverWait(browser, VERDICT_SECONDS).until(
-        expected_conditions.visibility_of_element_located(
-            selector("game-result")
-        )
-    )
-
-
 @requires_host_play
 @pytest.mark.e2e
 def test_pass_opens_the_next_stage_with_the_checkpoint(
@@ -87,7 +67,7 @@ def test_pass_opens_the_next_stage_with_the_checkpoint(
     """US7 AC1: a pass shows stage 2 with the Stage 1 code, and scores."""
     ready = start_run(browser, live_server, db_session, "medium")
     write_code(browser, ready, PONG_STAGE_1)
-    _submit(browser)
+    submit(browser)
 
     assert _stage_label(browser) == "Medium, stage 2 of 3"
     assert browser.title.startswith("Stage 2")
@@ -124,7 +104,7 @@ def test_saved_draft_wins_over_the_checkpoint(
         draft,
     )
     write_code(browser, ready, PONG_STAGE_1)
-    _submit(browser)
+    submit(browser)
 
     assert _stage_label(browser) == "Medium, stage 2 of 3"
     assert _editor_code(browser) == draft
@@ -146,9 +126,9 @@ def test_fail_costs_a_life_and_keeps_the_code(
     """US7 AC2 and AC6: a fail drops a life; the failed code stays put."""
     ready = start_run(browser, live_server, db_session, "medium")
     write_code(browser, ready, PONG_STAGE_1)
-    _submit(browser)
+    submit(browser)
     write_code(browser, ready, CRASH)
-    _submit(browser)
+    submit(browser)
 
     lives = browser.find_element(*selector("game-lives"))
     assert lives.get_attribute("aria-label") == "2 of 3 lives"
@@ -169,7 +149,7 @@ def test_failed_code_survives_a_reload(
     """US7 AC6: the failed code stays the stage's draft after a reload."""
     ready = start_run(browser, live_server, db_session, "medium")
     write_code(browser, ready, CRASH)
-    _submit(browser)
+    submit(browser)
     assert _editor_code(browser) == CRASH
     browser.refresh()
     assert _editor_code(browser) == CRASH
@@ -191,8 +171,8 @@ def test_clearing_the_last_stage_shows_victory(
     ready = start_run(browser, live_server, db_session, "beginner")
     for stage in TRAFFIC["stages"]:
         write_code(browser, ready, stage["reference_program"])
-        _submit(browser)
-    _wait_for_result(browser)
+        submit(browser)
+    wait_for_result(browser)
 
     heading = browser.find_element(*selector("game-result-heading"))
     assert heading.text == "Victory"
@@ -224,11 +204,11 @@ def test_losing_every_life_shows_game_over(
     """US7 AC3: at 0 lives the run ends on Game over with a 0 total."""
     ready = start_run(browser, live_server, db_session, "beginner")
     write_code(browser, ready, TRAFFIC["stages"][0]["reference_program"])
-    _submit(browser)
+    submit(browser)
     for _ in range(4):
         write_code(browser, ready, CRASH)
-        _submit(browser)
-    _wait_for_result(browser)
+        submit(browser)
+    wait_for_result(browser)
 
     heading = browser.find_element(*selector("game-result-heading"))
     assert heading.text == "Game over"
@@ -291,7 +271,7 @@ def test_tab_left_behind_reloads_instead_of_spending_a_life(
     browser.switch_to.new_window("tab")
     browser.get(play_url)
     write_code(browser, ready, PONG_STAGE_1)
-    _submit(browser)
+    submit(browser)
     assert _stage_label(browser) == "Medium, stage 2 of 3"
 
     browser.switch_to.window(old_tab)

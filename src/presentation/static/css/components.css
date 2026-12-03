@@ -511,7 +511,7 @@ a:hover {
   padding-block: var(--space-4);
 }
 
-/* Heading row: the title on the left, Resume run on the right */
+/* Heading row: the title on the left; Leaderboard and Resume run on the right */
 .start-heading {
   display: flex;
   flex-wrap: wrap;
@@ -1158,12 +1158,9 @@ Wide output scrolls in the body instead of widening the window.
   font-family: var(--font-mono);
 }
 
-/* The longest username still wraps instead of widening the table */
 .leaderboard-table .leaderboard-player {
   font-family: var(--font-body);
   color: var(--ink-strong);
-  white-space: normal;
-  overflow-wrap: anywhere;
 }
 
 /* Dozens of badges share the screen here, so they neither glow nor spin */

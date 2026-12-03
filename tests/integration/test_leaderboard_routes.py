@@ -72,6 +72,13 @@ def test_won_run_shows_player_score_tier_and_date(
         table = section(html, test_id)
         assert table.count(ROW) == 1
         assert 'data-testid="leaderboard-rank">1<' in table
+        assert "Your run" not in table
+        # The table can scroll sideways, so the keyboard must reach it.
+        assert re.search(
+            r'<div class="leaderboard-scroll" role="region" '
+            rf'aria-labelledby="{test_id}-title" tabindex="0">',
+            table,
+        )
         assert 'data-testid="leaderboard-username">Ada<' in table
         assert 'data-testid="leaderboard-score">1756<' in table
         assert re.search(
@@ -191,8 +198,11 @@ def test_own_run_in_the_top_is_highlighted(
         # 1004 and 1003 are ahead; 1002 ties but finished at the same
         # time with a lower id.
         assert 'data-testid="leaderboard-rank">4<' in mine
+        # Screen readers get the mark as words, not only aria-current.
+        assert '<span class="visually-hidden">Your run</span>' in mine
         assert table.count(ROW) == 6
     assert html.count(MINE) == 2
+    assert html.count("Your run") == 2
     assert BOX not in html
 
 
@@ -235,7 +245,7 @@ def test_run_parameter_that_is_not_the_players_won_run_is_ignored(
     )
     db_session.commit()
 
-    for value in (theirs.id, lost.id, "abc", "", 999999999):
+    for value in (theirs.id, lost.id, "abc", "", 999999999, -1, 2**63, 10**30):
         response = client.get(f"/leaderboard?run={value}")
         assert response.status_code == 200, value
         html = response.get_data(as_text=True)

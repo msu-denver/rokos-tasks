@@ -11,8 +11,8 @@ Author(s): Richard Hall
 
 {% macro score_table(table, heading_id) %}
   {% if table.entries %}
-    <div class="leaderboard-scroll">
-      <table class="leaderboard-table" aria-labelledby="{{ heading_id }}">
+    <div class="leaderboard-scroll" role="region" aria-labelledby="{{ heading_id }}" tabindex="0">
+      <table class="leaderboard-table">
         <thead>
           <tr>
             <th scope="col">Rank</th>
@@ -25,7 +25,7 @@ Author(s): Richard Hall
         <tbody>
           {% for entry in table.entries %}
             <tr{% if entry.mine %} class="leaderboard-row--mine" aria-current="true"{% endif %} data-testid="leaderboard-row">
-              <td data-testid="leaderboard-rank">{{ entry.rank }}</td>
+              <td><span data-testid="leaderboard-rank">{{ entry.rank }}</span>{% if entry.mine %}<span class="visually-hidden">Your run</span>{% endif %}</td>
               <td class="leaderboard-player" data-testid="leaderboard-username">{{ entry.username }}</td>
               <td data-testid="leaderboard-score">{{ entry.score }}</td>
               <td data-testid="leaderboard-difficulty">
@@ -50,7 +50,7 @@ Author(s): Richard Hall
 {% endmacro %}
 
 {% block content %}
-<div class="floating-panel leaderboard-panel">
+<div class="floating-panel">
   <h1 data-testid="leaderboard-title">Leaderboard</h1>
   <section class="leaderboard-board" data-testid="leaderboard-overall" aria-labelledby="leaderboard-overall-title">
     <h2 id="leaderboard-overall-title">Overall</h2>

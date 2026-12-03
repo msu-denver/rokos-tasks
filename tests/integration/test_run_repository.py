@@ -351,3 +351,24 @@ def test_rank_of_matches_each_runs_place_in_top_scores(
         assert len(rows) == (25 if tier is None else 12 + (tier != "hard"))
         for place, row in enumerate(rows, start=1):
             assert runs.rank_of(by_id[row.run_id], tier) == place
+
+
+def test_won_run_with_no_finish_time_is_not_ranked(
+    db_session: Session, seeded_beginner: int
+) -> None:
+    """A won row with no ``ended_at`` (hand-made data) is left out.
+
+    The app always stamps a win, but the column allows NULL. Such a row
+    has no date to show and no place in the tie order, so it is neither
+    listed nor counted ahead of another run.
+    """
+    player = add_player(db_session, "Undated")
+    undated = add_run(db_session, player.id, seeded_beginner, score=900)
+    undated.ended_at = None
+    dated = add_run(db_session, player.id, seeded_beginner, score=100)
+    db_session.flush()
+    runs = RunRepository(db_session)
+
+    assert [row.run_id for row in runs.top_scores(None, 20)] == [dated.id]
+    assert runs.rank_of(dated, None) == 1
+    assert runs.rank_of(dated, "beginner") == 1

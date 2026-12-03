@@ -316,6 +316,9 @@ def _end_run(player: FlaskClient, db_session: Session, status: str) -> str:
     run = runs.get(int(play_url.rsplit("/", 1)[1]))
     assert run is not None
     run.status = status
+    if status == "won":
+        # No stage was passed here, so a win is worth its four lives.
+        run.score = 600
     run.ended_at = datetime.now(UTC)
     runs.commit()
     return play_url
@@ -360,7 +363,8 @@ def test_finished_run_shows_its_result(
     html = response.get_data(as_text=True)
     assert f'data-testid="game-result-heading">{heading}</h1>' in html
     assert f"<title>{heading} - Roko's Tasks</title>" in html
-    assert re.search(r'data-testid="game-result-total">0<', html)
+    total = 600 if status == "won" else 0
+    assert re.search(rf'data-testid="game-result-total">{total}<', html)
     # US9: only a win shows the bonus for its lives (4 on Beginner).
     bonus = re.search(r'data-testid="game-result-bonus">(\d+)<', html)
     if status == "won":
