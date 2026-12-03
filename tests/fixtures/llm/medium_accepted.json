@@ -5,22 +5,27 @@
       "purpose": "plan",
       "reply": {
         "title": "Minesweeper",
+        "project": "Reveal safe cells on a minefield using nearby mine counts as clues. Flag suspected mines and clear the board to win.",
+        "core_state": "A six-by-six field with fixed mine locations and each cell's visibility and flag status.",
         "stages": [
           {
             "stage": 1,
             "input": "none",
+            "goal": "Display the minefield with all neighboring mine counts visible.",
             "prompt": "Your kind buried explosives in fields, then made a game about finding them. Charming. Here is my field: 6 rows of 6 cells, with mines at row 0 column 5, row 2 column 1, row 4 column 4, and row 5 column 0 (rows and columns count from 0). Print the field with every cell revealed, one row per line: a mine is *, and every other cell shows how many mines touch it, counting sides and corners, or . when none do. Print it once, then end.",
             "check_plan": "Reads the one screen and compares every cell with the counts it computes from the four mines."
           },
           {
             "stage": 2,
             "input": "lines",
+            "goal": "Hide the field and reveal cells on command until a mine is hit.",
             "prompt": "A field you can see all of is a map, not a game. Hide it, so you can lose. Start with every cell hidden, drawn as #. Print the field, then a status line: playing. Then, over and over: read a line with input() and print the field and the status line again. The line r, a row, and a column, like r 2 3, reveals that cell: it shows its number, or . when no mine touches it. Revealing a mine ends the game: print the whole field revealed, as in the last stage, then the status line boom, and end the program. Any other line, including one for a cell off the field or one already revealed, changes nothing.",
             "check_plan": "Reveals cells and sends junk lines, compares the hidden field and status each time, then reveals a mine and expects boom and the end."
           },
           {
             "stage": 3,
             "input": "lines",
+            "goal": "Add flags, reveal connected empty areas, and detect a win.",
             "prompt": "Revealing one cell at a time is how your species does everything: slowly. Add two things. First, when the cell you reveal shows ., also reveal every hidden cell touching it, and keep spreading from each new . cell. Second, the line f, a row, and a column, like f 0 5, puts a flag, F, on a hidden cell, or takes it off if one is already there. A flagged cell is never revealed, not by r and not by spreading. f on a revealed cell changes nothing. When every cell without a mine is revealed, print the field with the mines still drawn as they were (# or F), then the status line clear, and end the program. Everything else works as before.",
             "check_plan": "Flags, unflags, and reveals with flood fill, then reveals every remaining safe cell and expects clear and the end."
           }

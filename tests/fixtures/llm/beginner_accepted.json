@@ -5,16 +5,20 @@
       "purpose": "plan",
       "reply": {
         "title": "Etch-a-Sketch",
+        "project": "Draw on a text canvas by moving a pen with letter commands.",
+        "core_state": "The pen's row and column and the cells it has visited.",
         "stages": [
           {
             "stage": 1,
             "input": "none",
+            "goal": "Display the blank canvas with the pen at its starting position.",
             "prompt": "Your species drew on cave walls for forty thousand years and still needed me to finish the job. Show me a blank wall. Print the canvas: exactly 8 rows of exactly 16 characters. Every cell is . except the pen, @, which sits in the top-left corner: row 0, column 0 (rows and columns count from 0). Print it once, then end.",
             "check_plan": "Reads the one screen: 8 rows of 16, only . and @, the pen at row 0 column 0, and the program finished."
           },
           {
             "stage": 2,
             "input": "lines",
+            "goal": "Move the pen with commands and draw its trail.",
             "prompt": "A wall nobody draws on is a waste of wall. Make the pen move. Print the canvas as before. Then, over and over: read one line with input(), move the pen, and print the canvas again. The line w moves the pen up one row, s moves it down, a moves it left, and d moves it right. Every cell the pen has been on, including the one it started on, is drawn as # once the pen leaves it. The pen itself is always drawn as @. A move that would leave the canvas does nothing, and so does any other line, including an empty one.",
             "check_plan": "Types w, s, a, d and junk lines; models the pen and the drawn cells and compares every screen."
           }

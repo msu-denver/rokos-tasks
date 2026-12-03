@@ -139,8 +139,10 @@ def test_real_generation_settings() -> None:
     assert set(config.tiers) == set(Difficulty)
     beginner = config.tiers[Difficulty.BEGINNER]
     assert beginner.input_styles == ("none", "lines")
+    assert beginner.first_stage_styles == ("none", "lines")
+    assert beginner.prompt_words == 60
     assert beginner.new_lines_per_stage == 15
-    assert beginner.rules_per_stage == "2 to 3"
+    assert beginner.rules_per_stage == "1 to 2"
     assert beginner.guidance.startswith("A first-week programmer")
     assert "Traffic Light" in beginner.topics
     assert set(config.examples) == set(settings.INPUT_STYLES)
@@ -162,6 +164,11 @@ def test_real_generation_settings() -> None:
             'input_styles = ["none", "lines"]',
             "input_styles = []",
             "input_styles must be from",
+        ),
+        (
+            'first_stage_styles = ["none", "lines"]',
+            'first_stage_styles = ["lines", "keys"]',
+            "first_stage_styles must be from input_styles",
         ),
         (
             "topics = [",
@@ -204,7 +211,7 @@ def _assert_strict(schema: dict[str, Any]) -> None:
 @pytest.mark.parametrize(
     ("schema", "fields"),
     [
-        (schemas.PLAN_SCHEMA, {"title", "stages"}),
+        (schemas.PLAN_SCHEMA, {"title", "project", "core_state", "stages"}),
         (
             schemas.BUILD_SCHEMA,
             {
@@ -235,11 +242,12 @@ def test_strict_schema(schema: dict[str, Any], fields: set[str]) -> None:
 
 
 def test_plan_schema_stage_fields() -> None:
-    """Require the stage number, input style, prompt, and check plan."""
+    """Require the stage number, input style, goal, prompt, and check plan."""
     stage = schemas.PLAN_SCHEMA["properties"]["stages"]["items"]
     assert set(stage["properties"]) == {
         "stage",
         "input",
+        "goal",
         "prompt",
         "check_plan",
     }

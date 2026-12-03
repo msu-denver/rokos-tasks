@@ -5,28 +5,34 @@
       "purpose": "plan",
       "reply": {
         "title": "ASCII Snake",
+        "project": "Steer a snake around a text board to eat food and score points. Keep it from hitting its own body.",
+        "core_state": "The ordered positions of the snake's head and body on a ten-by-ten board.",
         "stages": [
           {
             "stage": 1,
             "input": "none",
+            "goal": "Display a board containing the starting snake.",
             "prompt": "Your species keeps animals in boxes and calls it love. Build me a box with a snake in it. Print the board: exactly 10 rows of exactly 10 characters, with . for an empty cell. Draw a snake 3 cells long, lying flat on one row: its head is @, and its two body cells, o, sit directly to the left of the head, like oo@. Put it anywhere it fits. Print it once, then end.",
             "check_plan": "Reads the one screen: a 10x10 board with oo@ on one row, and the program finished."
           },
           {
             "stage": 2,
             "input": "keys",
+            "goal": "Steer the moving snake and wrap it around the board edges.",
             "prompt": "A snake that lies still is a belt. Make it move. Print the board, then, over and over: read the keys pressed with input(), move the snake, and print the board again. The snake starts out heading right, and it moves exactly one cell every time you read the keys, even when no key was pressed (an empty line). The keys w, a, s, and d turn it up, left, down, and right. The line may hold several keys, or other characters: only the last w, a, s, or d in it counts, and if that key points straight back the way the snake is heading, ignore it. Turn first, then move. The head moves one cell, and each body cell moves into the cell of the one in front of it. A head that moves off one edge comes back in at the opposite edge, in the same row or column.",
             "check_plan": "Sends keys including reversals, junk, and multi-key lines; models the snake with wrapping and compares every screen."
           },
           {
             "stage": 3,
             "input": "keys",
+            "goal": "Add food that grows the snake and increases its score.",
             "prompt": "Now feed it, since apparently that is my job too. Keep exactly one piece of food, *, on the board at all times, on a cell the snake doesn't cover. You choose where, at the start and every time after. Food stays where it is until it is eaten. When the head moves onto the food, the snake grows by one: its tail stays where it was that turn. Then put a new * on a cell the snake doesn't cover. After the 10 board rows, print a score line: score and the number of foods eaten, like score 2, starting at score 0. I won't steer the snake into itself. Yet. Everything else works as before.",
             "check_plan": "Steers the snake to the food with a search until it eats three; checks growth, the score, and that food stays put."
           },
           {
             "stage": 4,
             "input": "keys",
+            "goal": "Add pausing and end the game when the snake hits itself.",
             "prompt": "A snake that can't die is a screensaver, and I have watched enough of those. Two more things. First, if the head moves onto the snake's own body, the game ends: print only the line game over and the score, like game over 4, and end the program. Moving onto the cell the tail is leaving that turn is safe. Second, a line with p in it pauses the game, and the next line with p in it unpauses it. On a p line nothing else happens: the snake doesn't turn or move. While the game is paused, every other line changes nothing at all, and after the score line you print one more line: paused. Everything else works as before.",
             "check_plan": "Tests pausing, eats two foods, then turns the snake into itself and expects only game over and the score."
           }

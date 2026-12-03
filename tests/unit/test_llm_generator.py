@@ -67,16 +67,20 @@ class ScriptedClient:
 def _plan() -> dict[str, Any]:
     return {
         "title": "Paper Airplanes",
+        "project": "Display a fleet of paper airplanes.",
+        "core_state": "The number of airplanes on display.",
         "stages": [
             {
                 "stage": 1,
                 "input": "none",
+                "goal": "Display the first airplane.",
                 "prompt": FIRST_PROMPT,
                 "check_plan": "Count one airplane.",
             },
             {
                 "stage": 2,
                 "input": "lines",
+                "goal": "Add a second airplane to the display.",
                 "prompt": SECOND_PROMPT,
                 "check_plan": "Count two airplanes.",
             },
@@ -219,6 +223,8 @@ def _bad_plan(case: str) -> dict[str, Any]:
         plan["stages"][0] = None
     elif case == "input":
         plan["stages"][0]["input"] = "keys"
+    elif case == "goal":
+        del plan["stages"][0]["goal"]
     elif case == "prompt":
         del plan["stages"][0]["prompt"]
     elif case == "check plan":
@@ -231,6 +237,8 @@ def _bad_plan(case: str) -> dict[str, Any]:
         plan["title"] = " "
     elif case == "long title":
         plan["title"] = "A" * (MAX_TITLE_CHARS + 1)
+    elif case in ("project", "core_state"):
+        del plan[case]
     else:
         raise AssertionError(f"unexpected plan case {case}")
     return plan
@@ -245,10 +253,14 @@ def _bad_plan(case: str) -> dict[str, Any]:
         ("non-object", "stages must be numbered 1 to 2"),
         (
             "input",
-            "Stage 1 uses input 'keys'; Beginner allows only none, lines",
+            "Stage 1 uses input 'keys'; on Beginner it may use only "
+            "none, lines",
         ),
-        ("prompt", "Stage 1 needs a prompt and plan"),
-        ("check plan", "Stage 1 needs a prompt and plan"),
+        ("goal", "Stage 1 needs a goal, a prompt, and a check plan"),
+        ("prompt", "Stage 1 needs a goal, a prompt, and a check plan"),
+        ("check plan", "Stage 1 needs a goal, a prompt, and a check plan"),
+        ("project", "the plan needs the project and its core_state"),
+        ("core_state", "the plan needs the project and its core_state"),
         ("no title", "the plan needs a title"),
         ("empty title", "the plan needs a title"),
         ("blank title", "the plan needs a title"),
@@ -276,6 +288,33 @@ def test_plan_retries_run_out(
     assert "plan attempt 2 rejected" in result.log[-1]
     validators.stage_problems.assert_not_called()
     validators.validate_structure.assert_not_called()
+
+
+def test_stage_one_has_stricter_input_styles(
+    settings: GenerationSettings, player: Mock
+) -> None:
+    """Allow a display-only Easy stage after the first stage."""
+    generator = CampaignGenerator(
+        ScriptedClient([]), PromptBuilder(settings), player, settings
+    )
+    plan = _plan()
+    first, second = plan["stages"]
+    plan["stages"].append(
+        {
+            "stage": 3,
+            "input": "lines",
+            "goal": "Add a third airplane to the display.",
+            "prompt": "Print three airplanes.",
+            "check_plan": "Count three airplanes.",
+        }
+    )
+    assert generator._plan_problems(Difficulty.EASY, plan) == [
+        "Stage 1 uses input 'none'; on Easy it may use only lines"
+    ]
+
+    first["input"], second["input"] = second["input"], first["input"]
+
+    assert generator._plan_problems(Difficulty.EASY, plan) == []
 
 
 def test_unusable_plan_is_retried(

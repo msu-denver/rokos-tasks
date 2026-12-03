@@ -59,8 +59,18 @@ def _stage(style: str) -> dict[str, Any]:
     return {
         "stage": 2,
         "input": style,
+        "goal": "Show a folded airplane.",
         "prompt": "Print a paper airplane.",
         "check_plan": "Check the printed airplane.",
+    }
+
+
+def _plan(stage: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "title": "Paper Airplanes",
+        "project": "Display a fleet of paper airplanes.",
+        "core_state": "The number of airplanes on display.",
+        "stages": [stage],
     }
 
 
@@ -69,17 +79,20 @@ def _stage(style: str) -> dict[str, Any]:
 def test_build_prompt(
     generation_settings: GenerationSettings, style: str, has_previous: bool
 ) -> None:
-    """Show the matching example and include prior code when supplied."""
+    """Show the plan, matching example, and any prior code."""
     stage = _stage(style)
     reference = "print('previous airplane')"
     previous = (
         {"stage": 1, "reference_program": reference} if has_previous else None
     )
-    plan = {"title": "Paper Airplanes", "stages": [stage]}
+    plan = _plan(stage)
 
     prompt = PromptBuilder(generation_settings).build(
         TIER, plan, stage, previous
     )
+    assert plan["project"] in prompt
+    assert f"Core state: {plan['core_state']}" in prompt
+    assert f"Goal: {stage['goal']}" in prompt
     assert stage["prompt"] in prompt
     assert stage["check_plan"] in prompt
     assert f"Prompt (input: {style}):" in prompt
@@ -94,6 +107,7 @@ def test_retry_prompt(
 ) -> None:
     """List every problem and show available solver and prior code."""
     stage = _stage("lines")
+    plan = _plan(stage)
     problems = ["The output is wrong.", "The broken example passes."]
     attempt = {
         "reference_program": "print('reference')",
@@ -109,13 +123,14 @@ def test_retry_prompt(
     )
     prompt = PromptBuilder(generation_settings).retry(
         TIER,
-        {"title": "Airplanes"},
+        plan,
         stage,
         previous,
         attempt,
         problems,
         solver if with_context else None,
     )
+    assert f"The project: {plan['project']}" in prompt
     for problem in problems:
         assert f"- {problem}" in prompt
     assert (solver in prompt) is with_context
@@ -182,7 +197,7 @@ def test_invalid_example(copied_config: Path) -> None:
     with pytest.raises(ConfigError) as caught:
         PromptBuilder(load_generation_settings()).build(
             TIER,
-            {"title": "Airplanes", "stages": [stage]},
+            _plan(stage),
             stage,
             None,
         )

@@ -68,9 +68,24 @@ def write_recording(tmp_path: Path, exchanges: list[dict]) -> Path:
     return path
 
 
-def generator_for(path: Path, runner_url: str) -> CampaignGenerator:
+def generator_for(
+    path: Path, runner_url: str, tier: Difficulty = Difficulty.BEGINNER
+) -> CampaignGenerator:
     """Return a generator replaying ``path``, validating in the runner."""
     settings = load_generation_settings()
+    if tier in (Difficulty.MEDIUM, Difficulty.HARD):
+        # These recordings predate the Stage 1 input rule.
+        guidance = settings.tiers[tier]
+        settings = replace(
+            settings,
+            tiers={
+                **settings.tiers,
+                tier: replace(
+                    guidance,
+                    first_stage_styles=(*guidance.first_stage_styles, "none"),
+                ),
+            },
+        )
     return CampaignGenerator(
         ReplayLlmClient(path),
         PromptBuilder(settings),
@@ -135,9 +150,12 @@ def test_recorded_campaign_is_validated_in_the_runner(
     the real runner code.
     Expected: accepted, with one log line per accepted stage.
     """
-    generator = generator_for(FIXTURES / f"{tier}_accepted.json", local_runner)
+    difficulty = Difficulty(tier)
+    generator = generator_for(
+        FIXTURES / f"{tier}_accepted.json", local_runner, difficulty
+    )
 
-    result = generator.generate(Difficulty(tier), "Any Topic")
+    result = generator.generate(difficulty, "Any Topic")
 
     assert result.accepted, result.rejection
     assert result.campaign["difficulty"] == tier
