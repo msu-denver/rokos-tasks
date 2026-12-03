@@ -12,6 +12,7 @@ from src.business.auth_service import AuthService
 from src.business.campaign_selector import CampaignSelector
 from src.business.game_service import GameService
 from src.business.grading_service import GradingService
+from src.business.leaderboard_service import LeaderboardService
 from src.business.runner_client import RunnerClient
 from src.data.database import db
 from src.data.repositories.campaign_repository import CampaignRepository
@@ -49,3 +50,12 @@ def build_game_service(runner_url: str | None = None) -> GameService:
     return GameService(
         selector, runs, partial(datetime.now, UTC), grading=grading
     )
+
+
+def build_leaderboard_service() -> LeaderboardService:
+    """Construct the leaderboard service wired to the database session.
+
+    Returns:
+        LeaderboardService configured with RunRepository.
+    """
+    return LeaderboardService(RunRepository(db.session))
