@@ -8,7 +8,7 @@ Author(s): Tyler Black, Richard Hall
 from datetime import datetime
 from typing import NamedTuple
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import load_only
 
 from src.data.models.campaign import Stage
@@ -167,3 +167,36 @@ class RunRepository(BaseRepository[GameRun]):
         if difficulty is not None:
             query = query.where(GameRun.difficulty == difficulty)
         return [ScoreRow(*row) for row in self._session.execute(query)]
+
+    def rank_of(self, run: GameRun, difficulty: str | None) -> int:
+        """Return the won run's 1-based place, overall or within one tier.
+
+        Counts the won runs that sort ahead of it under the same order as
+        ``top_scores`` (higher score, or equal score and earlier finish,
+        or equal both and lower id), plus one.
+
+        Args:
+            run: A won run.
+            difficulty: A tier value, or None for every tier.
+
+        Returns:
+            The run's rank among the won runs counted.
+        """
+        same_score = GameRun.score == run.score
+        ahead = or_(
+            GameRun.score > run.score,
+            and_(same_score, GameRun.ended_at < run.ended_at),
+            and_(
+                same_score,
+                GameRun.ended_at == run.ended_at,
+                GameRun.id < run.id,
+            ),
+        )
+        query = (
+            select(func.count())
+            .select_from(GameRun)
+            .where(GameRun.status == "won", ahead)
+        )
+        if difficulty is not None:
+            query = query.where(GameRun.difficulty == difficulty)
+        return self._session.execute(query).scalar_one() + 1

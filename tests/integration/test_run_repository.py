@@ -317,3 +317,37 @@ def test_one_player_can_fill_the_whole_table(
 
     assert [row.username for row in rows] == ["Grinder"] * 20
     assert [row.score for row in rows] == list(range(25, 5, -1))
+
+
+def test_rank_of_matches_each_runs_place_in_top_scores(
+    db_session: Session, seeded_beginner: int
+) -> None:
+    """A run's rank is its place in the table, ties included.
+
+    Pins ``rank_of`` to the order ``top_scores`` uses (score, then earlier
+    finish, then lower id), overall and inside each tier.
+    """
+    player = add_player(db_session, "RankPlayer")
+    made = []
+    for number in range(25):
+        made.append(
+            add_run(
+                db_session,
+                player.id,
+                seeded_beginner,
+                # Five scores, so every run ties with four others.
+                score=(number % 5) * 100,
+                difficulty="hard" if number % 2 else "beginner",
+                # Three finish times, so some ties fall through to the id.
+                ended_at=FINISHED + timedelta(minutes=number % 3),
+            )
+        )
+    add_run(db_session, player.id, seeded_beginner, score=999, status="lost")
+    runs = RunRepository(db_session)
+    by_id = {run.id: run for run in made}
+
+    for tier in (None, "beginner", "hard"):
+        rows = runs.top_scores(tier, 25)
+        assert len(rows) == (25 if tier is None else 12 + (tier != "hard"))
+        for place, row in enumerate(rows, start=1):
+            assert runs.rank_of(by_id[row.run_id], tier) == place

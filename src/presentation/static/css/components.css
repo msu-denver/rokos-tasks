@@ -1178,6 +1178,36 @@ Wide output scrolls in the body instead of widening the window.
   color: var(--muted);
 }
 
+/* The run just won: a cyan left edge and bolder text, like the editor's
+   current line, so it never depends on color alone */
+.leaderboard-row--mine td {
+  color: var(--ink-strong);
+  font-weight: 700;
+}
+
+.leaderboard-row--mine td:first-child {
+  box-shadow: inset var(--border-2) 0 0 var(--cyan);
+}
+
+/* The run just won, when it missed the table: a recessed well below it */
+.leaderboard-your-score {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin: var(--space-2) 0 0;
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-1) solid var(--line);
+  background: var(--well);
+  color: var(--ink-strong);
+  font-family: var(--font-mono);
+}
+
+.leaderboard-your-score > :first-child {
+  margin-right: auto;
+  color: var(--muted);
+  font-family: var(--font-body);
+}
+
 /* The Overlord's stage: perspective floor, magenta horizon, scanlines */
 .overlord-stage {
   --horizon: 62%;

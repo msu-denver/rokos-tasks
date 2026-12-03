@@ -17,7 +17,8 @@ from sqlalchemy.orm import Session
 
 from src.business.auth_service import AuthService
 from src.data.repositories.user_repository import UserRepository
-from tests.e2e.support import PASSWORD, selector
+from tests.conftest import requires_host_play
+from tests.e2e.support import PASSWORD, selector, win_beginner_run
 from tests.leaderboard_seed import add_player, add_run
 
 
@@ -144,3 +145,79 @@ def test_start_screen_links_to_the_leaderboard(
     _overall(browser)
     title = browser.find_element(*selector("leaderboard-title"))
     assert title.text == "Leaderboard"
+
+
+@requires_host_play
+@pytest.mark.e2e
+def test_winning_a_run_highlights_it_on_the_leaderboard(
+    browser: webdriver.Chrome,
+    live_server: str,
+    db_session: Session,
+    seeded_beginner: int,
+) -> None:
+    """US9 AC1, AC2: a win is saved, listed, and marked as the player's.
+
+    From the victory screen, Leaderboard opens the tables with that run's
+    row marked in Overall and in Beginner, showing the saved total.
+    """
+    rival = add_player(db_session, "Rival")
+    add_run(db_session, rival.id, seeded_beginner, score=1)
+    db_session.commit()
+    win_beginner_run(browser, live_server, db_session, "Champion")
+    total = browser.find_element(*selector("game-result-total")).text
+
+    _follow(browser, "game-result-leaderboard")
+    overall = _overall(browser)
+
+    for board in (
+        overall,
+        browser.find_element(*selector("leaderboard-tier-beginner")),
+    ):
+        rows = board.find_elements(*selector("leaderboard-row"))
+        assert len(rows) == 2
+        marked = [
+            row for row in rows if row.get_attribute("aria-current") == "true"
+        ]
+        assert len(marked) == 1
+        assert _cells(marked[0]) | {"date": ""} == {
+            "rank": "1",
+            "username": "Champion",
+            "score": total,
+            "difficulty": "Beginner",
+            "date": "",
+        }
+    assert browser.find_elements(*selector("leaderboard-your-score")) == []
+
+
+@requires_host_play
+@pytest.mark.e2e
+def test_winning_outside_the_top_twenty_shows_the_run_under_the_table(
+    browser: webdriver.Chrome,
+    live_server: str,
+    db_session: Session,
+    seeded_beginner: int,
+) -> None:
+    """Team decision 12/3: a win past 20th is boxed under both tables."""
+    for number in range(20):
+        rival = add_player(db_session, f"Rival{number}")
+        add_run(db_session, rival.id, seeded_beginner, score=90000 + number)
+    db_session.commit()
+    win_beginner_run(browser, live_server, db_session, "Latecomer")
+    total = browser.find_element(*selector("game-result-total")).text
+
+    _follow(browser, "game-result-leaderboard")
+    overall = _overall(browser)
+
+    for board in (
+        overall,
+        browser.find_element(*selector("leaderboard-tier-beginner")),
+    ):
+        rows = board.find_elements(*selector("leaderboard-row"))
+        assert len(rows) == 20
+        assert all(row.get_attribute("aria-current") is None for row in rows)
+        box = board.find_element(*selector("leaderboard-your-score"))
+        assert box.is_displayed()
+        rank = box.find_element(*selector("leaderboard-your-rank"))
+        points = box.find_element(*selector("leaderboard-your-points"))
+        assert (rank.text, points.text) == ("#21", total)
+    assert len(browser.find_elements(*selector("leaderboard-your-score"))) == 2

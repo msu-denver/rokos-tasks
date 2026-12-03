@@ -33,5 +33,8 @@ Author(s): Tyler Black, Richard Hall
   </dl>
   <div class="confirm-actions">
     <a class="btn btn-primary" href="{{ url_for('game.start') }}" data-testid="game-result-start">Start a run</a>
+    {% if result.status == "won" %}
+      <a class="btn btn-secondary" href="{{ url_for('leaderboard.leaderboard', run=run_id) }}" data-testid="game-result-leaderboard">Leaderboard</a>
+    {% endif %}
   </div>
 </section>

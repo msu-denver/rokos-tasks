@@ -1,13 +1,15 @@
 """
 File: leaderboard_service.py
-Description: Builds the top-score tables for the leaderboard (US9).
+Description: Builds the top-score tables for the leaderboard and marks
+    the run a player just won (US9).
 Author(s): Richard Hall
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 
 from src.business.difficulty import Difficulty
+from src.data.models.game_run import GameRun
 from src.data.repositories.run_repository import RunRepository
 
 LEADERBOARD_SIZE = 20
@@ -24,6 +26,16 @@ class LeaderboardEntry:
     difficulty: Difficulty
     # In UTC, so the date shown doesn't depend on the database's zone.
     finished_at: datetime
+    # True on the run the player just finished.
+    mine: bool = False
+
+
+@dataclass(frozen=True)
+class YourScore:
+    """The finished run's standing when it missed a table's top entries."""
+
+    rank: int
+    score: int
 
 
 @dataclass(frozen=True)
@@ -33,6 +45,8 @@ class LeaderboardTable:
     # None is the overall table.
     difficulty: Difficulty | None
     entries: tuple[LeaderboardEntry, ...]
+    # Set only when the player's run belongs here but isn't listed.
+    your_score: YourScore | None = None
 
 
 class LeaderboardService:
@@ -76,9 +90,50 @@ class LeaderboardService:
             )
         ]
 
-    def boards(self) -> tuple[LeaderboardTable, ...]:
-        """Return the overall table, then one per tier in tier order."""
+    def boards(
+        self, user_id: int | None = None, run_id: int | None = None
+    ) -> tuple[LeaderboardTable, ...]:
+        """Return the overall table, then one per tier in tier order.
+
+        With both ids, and only if that run is the player's own and was
+        won, the overall table and the run's tier table show it: its row
+        is marked, or, where it missed the top entries, ``your_score``
+        carries its rank and score. Any other run id is ignored.
+
+        Args:
+            user_id: The logged-in player, if any.
+            run_id: The run the player just finished, if any.
+
+        Returns:
+            Seven tables: overall, then Beginner through Impossible.
+        """
+        run = self._finished_run(user_id, run_id)
         return tuple(
-            LeaderboardTable(difficulty, tuple(self.top(difficulty)))
-            for difficulty in (None, *Difficulty)
+            self._table(difficulty, run) for difficulty in (None, *Difficulty)
         )
+
+    def _finished_run(
+        self, user_id: int | None, run_id: int | None
+    ) -> GameRun | None:
+        if user_id is None or run_id is None:
+            return None
+        run = self._runs.get_for_user(run_id, user_id)
+        if run is None or run.status != "won":
+            return None
+        return run
+
+    def _table(
+        self, difficulty: Difficulty | None, run: GameRun | None
+    ) -> LeaderboardTable:
+        entries = tuple(self.top(difficulty))
+        if run is None or difficulty not in (None, Difficulty(run.difficulty)):
+            return LeaderboardTable(difficulty, entries)
+        if any(entry.run_id == run.id for entry in entries):
+            marked = tuple(
+                replace(entry, mine=entry.run_id == run.id)
+                for entry in entries
+            )
+            return LeaderboardTable(difficulty, marked)
+        tier = difficulty.value if difficulty is not None else None
+        standing = YourScore(self._runs.rank_of(run, tier), run.score)
+        return LeaderboardTable(difficulty, entries, standing)

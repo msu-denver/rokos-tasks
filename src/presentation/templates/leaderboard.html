@@ -1,7 +1,8 @@
 {#
 File: leaderboard.html
 Description: The public leaderboard (US9): the top won runs overall and
-    for each difficulty tier.
+    for each difficulty tier, with the run a player just won marked or
+    shown under the table.
 Author(s): Richard Hall
 #}
 {% extends "base.html" %}
@@ -23,7 +24,7 @@ Author(s): Richard Hall
         </thead>
         <tbody>
           {% for entry in table.entries %}
-            <tr data-testid="leaderboard-row">
+            <tr{% if entry.mine %} class="leaderboard-row--mine" aria-current="true"{% endif %} data-testid="leaderboard-row">
               <td data-testid="leaderboard-rank">{{ entry.rank }}</td>
               <td class="leaderboard-player" data-testid="leaderboard-username">{{ entry.username }}</td>
               <td data-testid="leaderboard-score">{{ entry.score }}</td>
@@ -36,6 +37,13 @@ Author(s): Richard Hall
         </tbody>
       </table>
     </div>
+    {% if table.your_score %}
+      <p class="leaderboard-your-score" data-testid="leaderboard-your-score">
+        <span>Your run</span>
+        <span data-testid="leaderboard-your-rank">#{{ table.your_score.rank }}</span>
+        <span data-testid="leaderboard-your-points">{{ table.your_score.score }}</span>
+      </p>
+    {% endif %}
   {% else %}
     <p class="leaderboard-empty" data-testid="leaderboard-empty">No one has survived the Overlord yet.</p>
   {% endif %}

@@ -1,12 +1,18 @@
 """
 File: support.py
 Description: Shared Selenium helpers for the game page: data-testid
-    selectors, registering and starting a run, and typing into Monaco.
+    selectors, registering and starting a run, typing into Monaco, and
+    winning the Beginner campaign.
 Author(s): Richard Hall, Tyler Black
 """
 
+import json
+from pathlib import Path
+
 from selenium import webdriver
+from selenium.common.exceptions import StaleElementReferenceException
 from selenium.webdriver.common.by import By
+from selenium.webdriver.remote.webelement import WebElement
 from selenium.webdriver.support import expected_conditions
 from selenium.webdriver.support.ui import WebDriverWait
 from sqlalchemy.orm import Session
@@ -15,6 +21,13 @@ from src.business.auth_service import AuthService
 from src.data.repositories.user_repository import UserRepository
 
 PASSWORD = "password123"
+VERDICT_SECONDS = 10
+TRAFFIC = json.loads(
+    (
+        Path(__file__).resolve().parents[2]
+        / "content/campaigns/seed/beginner/traffic_light.json"
+    ).read_text("utf-8")
+)
 
 
 def selector(test_id: str) -> tuple[str, str]:
@@ -91,4 +104,43 @@ def write_code(
     )
     browser.execute_script(
         "monaco.editor.getEditors()[0].setValue(arguments[0])", code
+    )
+
+
+def win_beginner_run(
+    browser: webdriver.Chrome,
+    live_server: str,
+    db_session: Session,
+    username: str = "Submitter",
+) -> None:
+    """Register, start a Beginner run, and pass every stage first try.
+
+    Leaves the browser on the victory screen. Needs the seeded Beginner
+    campaign and a machine that can play programs.
+
+    Args:
+        browser: The Selenium driver.
+        live_server: The live server's base URL.
+        db_session: The test session, used to register the player.
+        username: The player to register and log in as.
+    """
+    ready = start_run(browser, live_server, db_session, "beginner", username)
+    for stage in TRAFFIC["stages"]:
+        write_code(browser, ready, stage["reference_program"])
+        button = browser.find_element(*selector("game-submit"))
+        button.click()
+
+        def idle(
+            _driver: webdriver.Chrome, button: WebElement = button
+        ) -> bool:
+            try:
+                return button.get_attribute("textContent") == "Submit"
+            except StaleElementReferenceException:
+                return True  # The run ended and the page reloaded.
+
+        WebDriverWait(browser, VERDICT_SECONDS).until(idle)
+    WebDriverWait(browser, VERDICT_SECONDS).until(
+        expected_conditions.visibility_of_element_located(
+            selector("game-result")
+        )
     )

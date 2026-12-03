@@ -354,7 +354,8 @@ def test_finished_run_shows_its_result(
     heading: str,
 ) -> None:
     """US7 AC3: a won or lost run shows its result and a way to restart."""
-    response = player.get(_end_run(player, db_session, status))
+    play_url = _end_run(player, db_session, status)
+    response = player.get(play_url)
     assert response.status_code == 200
     html = response.get_data(as_text=True)
     assert f'data-testid="game-result-heading">{heading}</h1>' in html
@@ -367,6 +368,17 @@ def test_finished_run_shows_its_result(
     else:
         assert bonus is None
         assert 'data-testid="game-result-bonus-row"' not in html
+    # US9: only a win links to the leaderboard, naming the run to mark.
+    link = re.search(
+        r'<a[^>]*href="([^"]*)"[^>]*data-testid="game-result-leaderboard"',
+        html,
+    )
+    if status == "won":
+        run_id = play_url.rsplit("/", 1)[1]
+        assert link is not None and link[1] == f"/leaderboard?run={run_id}"
+        assert "btn-secondary" in link[0]
+    else:
+        assert link is None
     assert 'data-testid="game-run-over"' not in html
     assert "tier-badge--beginner" in html
     _assert_no_game_screen(html)
