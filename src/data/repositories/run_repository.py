@@ -1,10 +1,12 @@
 """
 File: run_repository.py
-Description: Persists runs and queries each player's progress and history.
+Description: Persists runs, queries each player's progress and history,
+    and lists the top scores for the leaderboard.
 Author(s): Tyler Black, Richard Hall
 """
 
 from datetime import datetime
+from typing import NamedTuple
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import load_only
@@ -15,6 +17,16 @@ from src.data.models.game_run import GameRun
 from src.data.models.submission import Submission
 from src.data.models.user import User
 from src.data.repositories.base_repository import BaseRepository
+
+
+class ScoreRow(NamedTuple):
+    """One leaderboard line as stored."""
+
+    run_id: int
+    username: str
+    score: int
+    difficulty: str
+    ended_at: datetime
 
 
 class RunRepository(BaseRepository[GameRun]):
@@ -124,3 +136,34 @@ class RunRepository(BaseRepository[GameRun]):
             .group_by(GameRun.campaign_id)
         )
         return dict(self._session.execute(query).all())
+
+    def top_scores(self, difficulty: str | None, limit: int) -> list[ScoreRow]:
+        """List the highest-scoring won runs, overall or for one tier.
+
+        Ties go to the earlier finish, then the lower run id.
+
+        Args:
+            difficulty: A tier value, or None for every tier.
+            limit: The most rows to return.
+
+        Returns:
+            The rows in leaderboard order.
+        """
+        query = (
+            select(
+                GameRun.id,
+                User.username,
+                GameRun.score,
+                GameRun.difficulty,
+                GameRun.ended_at,
+            )
+            .join(User, User.id == GameRun.user_id)
+            .where(GameRun.status == "won")
+            .order_by(
+                GameRun.score.desc(), GameRun.ended_at.asc(), GameRun.id.asc()
+            )
+            .limit(limit)
+        )
+        if difficulty is not None:
+            query = query.where(GameRun.difficulty == difficulty)
+        return [ScoreRow(*row) for row in self._session.execute(query)]

@@ -1,16 +1,17 @@
 """
 File: test_run_repository.py
-Description: Tests run locking, replacement, and progress persistence.
-Author(s): Tyler Black, Cameron Greeson
+Description: Tests run locking, replacement, progress persistence, and
+    the leaderboard's top-score queries.
+Author(s): Tyler Black, Cameron Greeson, Richard Hall
 """
 
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from threading import Barrier
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import Engine, select
+from sqlalchemy import Engine, inspect, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -22,7 +23,8 @@ from src.data.models.campaign import Campaign
 from src.data.models.game_run import GameRun
 from src.data.models.user import User
 from src.data.repositories.campaign_repository import CampaignRepository
-from src.data.repositories.run_repository import RunRepository
+from src.data.repositories.run_repository import RunRepository, ScoreRow
+from tests.leaderboard_seed import FINISHED, add_player, add_run
 
 
 def test_concurrent_starts_leave_one_active_run(engine: Engine) -> None:
@@ -216,3 +218,102 @@ def test_stage_timeout_failure_kind_is_accepted(
         )
     )
     db_session.flush()
+
+
+def test_leaderboard_index_exists(engine: Engine) -> None:
+    """Migration 0010 indexes won runs by tier and score (US9)."""
+    indexes = {
+        index["name"]: index["column_names"]
+        for index in inspect(engine).get_indexes("game_runs")
+    }
+    assert indexes["ix_game_runs_status_difficulty_score"] == [
+        "status",
+        "difficulty",
+        "score",
+    ]
+
+
+def test_top_scores_lists_the_highest_won_runs(
+    db_session: Session, seeded_beginner: int
+) -> None:
+    """US9 AC2: of 25 won runs, the top 20 come back, highest first."""
+    for number in range(1, 26):
+        player = add_player(db_session, f"Ranked{number}")
+        add_run(db_session, player.id, seeded_beginner, score=number * 100)
+
+    rows = RunRepository(db_session).top_scores(None, 20)
+
+    assert [row.score for row in rows] == list(range(2500, 500, -100))
+    assert rows[0] == ScoreRow(
+        rows[0].run_id, "Ranked25", 2500, "beginner", FINISHED
+    )
+
+
+@pytest.mark.parametrize("status", ["lost", "abandoned", "in_progress"])
+def test_top_scores_lists_only_won_runs(
+    db_session: Session, seeded_beginner: int, status: str
+) -> None:
+    """US9 AC2: a run that was not won is never listed, whatever it scored."""
+    winner = add_player(db_session, "Winner")
+    other = add_player(db_session, "NotAWinner")
+    won = add_run(db_session, winner.id, seeded_beginner, score=100)
+    add_run(db_session, other.id, seeded_beginner, score=900, status=status)
+
+    rows = RunRepository(db_session).top_scores(None, 20)
+
+    assert [(row.run_id, row.username) for row in rows] == [(won.id, "Winner")]
+
+
+def test_top_scores_filters_by_tier(
+    db_session: Session, seeded_beginner: int
+) -> None:
+    """US9 AC2: a tier's table holds only that tier's runs."""
+    player = add_player(db_session, "TierPlayer")
+    add_run(db_session, player.id, seeded_beginner, score=900)
+    hard = add_run(
+        db_session, player.id, seeded_beginner, score=400, difficulty="hard"
+    )
+    runs = RunRepository(db_session)
+
+    assert [row.run_id for row in runs.top_scores("hard", 20)] == [hard.id]
+    assert [row.difficulty for row in runs.top_scores("hard", 20)] == ["hard"]
+    assert runs.top_scores("expert", 20) == []
+    assert [row.score for row in runs.top_scores(None, 20)] == [900, 400]
+
+
+def test_top_scores_breaks_ties_by_earlier_finish_then_id(
+    db_session: Session, seeded_beginner: int
+) -> None:
+    """US9 AC4: equal scores list the earlier finish first, then lower id."""
+    player = add_player(db_session, "TiePlayer")
+    later = add_run(
+        db_session,
+        player.id,
+        seeded_beginner,
+        score=500,
+        ended_at=FINISHED + timedelta(hours=1),
+    )
+    first_at_noon = add_run(db_session, player.id, seeded_beginner, score=500)
+    second_at_noon = add_run(db_session, player.id, seeded_beginner, score=500)
+
+    rows = RunRepository(db_session).top_scores(None, 20)
+
+    assert [row.run_id for row in rows] == [
+        first_at_noon.id,
+        second_at_noon.id,
+        later.id,
+    ]
+
+
+def test_one_player_can_fill_the_whole_table(
+    db_session: Session, seeded_beginner: int
+) -> None:
+    """Team decision 12/3: every won run is listed, not a player's best."""
+    player = add_player(db_session, "Grinder")
+    for number in range(1, 26):
+        add_run(db_session, player.id, seeded_beginner, score=number)
+
+    rows = RunRepository(db_session).top_scores(None, 20)
+
+    assert [row.username for row in rows] == ["Grinder"] * 20
+    assert [row.score for row in rows] == list(range(25, 5, -1))
