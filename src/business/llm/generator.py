@@ -16,7 +16,7 @@ from src.business.campaigns.check_runner import CheckPlayer
 from src.business.campaigns.validator import CampaignValidator
 from src.business.difficulty import Difficulty
 from src.business.llm.client import LlmClient, LlmReplyError, LlmRequest
-from src.business.llm.prompts import PromptBuilder
+from src.business.llm.prompts import DEFAULT_SHAPE, PromptBuilder
 from src.business.llm.schemas import (
     BUILD_SCHEMA,
     PLAN_SCHEMA,
@@ -81,12 +81,15 @@ class CampaignGenerator:
         self._player = player
         self._settings = settings
 
-    def generate(self, tier: Difficulty, topic: str) -> GenerationResult:
+    def generate(
+        self, tier: Difficulty, topic: str, shape: str = DEFAULT_SHAPE
+    ) -> GenerationResult:
         """Generate and validate one campaign for ``tier`` about ``topic``.
 
         Args:
             tier: The difficulty tier.
             topic: The topic our code picked.
+            shape: The kind of program our code picked.
 
         Returns:
             The result: the campaign if accepted, or why it was rejected.
@@ -97,7 +100,7 @@ class CampaignGenerator:
         """
         result = GenerationResult(tier, topic)
         try:
-            plan = self._plan(tier, topic, result.log)
+            plan = self._plan(tier, topic, shape, result.log)
             stages = self._stages(tier, plan, result.log)
         except CampaignRejectedError as rejected:
             result.rejection = str(rejected)
@@ -134,10 +137,10 @@ class CampaignGenerator:
         return self._client.complete(request).data
 
     def _plan(
-        self, tier: Difficulty, topic: str, log: list[str]
+        self, tier: Difficulty, topic: str, shape: str, log: list[str]
     ) -> dict[str, Any]:
         """Return a plan that fits the tier, retrying with the reasons."""
-        message = self._prompts.plan(tier, topic)
+        message = self._prompts.plan(tier, topic, shape)
         for attempt in range(self._settings.plan_retries + 1):
             try:
                 plan = self._ask("plan", "plan", message, PLAN_SCHEMA)
@@ -145,10 +148,12 @@ class CampaignGenerator:
             except LlmReplyError as error:
                 problems = [f"the reply wasn't usable: {error}"]
             if not problems:
-                log.append(f"plan: {plan['title']!r}")
+                log.append(f"plan: {plan['title']!r} ({shape})")
                 return plan
             log.append(f"plan attempt {attempt + 1} rejected: {problems}")
-            message = self._prompts.plan(tier, topic) + _feedback(problems)
+            message = self._prompts.plan(tier, topic, shape) + _feedback(
+                problems
+            )
         raise CampaignRejectedError(f"plan: {'; '.join(problems)}")
 
     def _plan_problems(

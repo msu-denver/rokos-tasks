@@ -66,6 +66,7 @@ def test_factory_uses_recent_slugs_and_logs(
     pool.recent_slugs.return_value = recent
     picker = Mock(spec=TopicPicker)
     picker.pick.return_value = TOPIC
+    picker.pick_shape.return_value = "a list or inventory manager"
     generator = Mock(spec=CampaignGenerator)
     result = GenerationResult(
         TIER,
@@ -84,7 +85,10 @@ def test_factory_uses_recent_slugs_and_logs(
         TIER.value, settings.avoid_recent
     )
     picker.pick.assert_called_once_with(settings.tiers[TIER].topics, recent)
-    generator.generate.assert_called_once_with(TIER, TOPIC)
+    picker.pick_shape.assert_called_once_with(settings.tiers[TIER].shapes)
+    generator.generate.assert_called_once_with(
+        TIER, TOPIC, "a list or inventory manager"
+    )
     expected = (
         (logging.INFO, "accepted beginner campaign on 'Paper Airplanes'")
         if accepted

@@ -50,3 +50,13 @@ def test_picker_falls_back_when_all_topics_are_recent() -> None:
     recent = [generated_slug("hard", topic, "12345678") for topic in topics]
     expected = random.Random(0).choice(topics)
     assert TopicPicker(random.Random(0)).pick(topics, recent) == expected
+
+
+def test_pick_shape_chooses_from_the_tier_list() -> None:
+    """The kind of program is picked by our code, from the given list."""
+    shapes = ["a board game on a grid", "a list or inventory manager"]
+    picked = {
+        TopicPicker(random.Random(seed)).pick_shape(shapes)
+        for seed in range(20)
+    }
+    assert picked == set(shapes)

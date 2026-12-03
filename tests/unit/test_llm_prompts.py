@@ -44,15 +44,22 @@ def _seed_prompt(reference: str) -> str:
 
 
 def test_plan_prompt(generation_settings: GenerationSettings) -> None:
-    """Include topic, tier constraints, key rate, and each voice example."""
-    prompt = PromptBuilder(generation_settings).plan(TIER, "Paper Airplanes")
+    """Include the topic, program kind, tier rules, and key rate.
+
+    The seed campaigns' prompts are deliberately left out: models copy
+    example prompts, and every campaign would come out the same.
+    """
+    prompt = PromptBuilder(generation_settings).plan(
+        TIER, "Paper Airplanes", "a turn-based game against the computer"
+    )
     assert "Topic: **Paper Airplanes**" in prompt
+    assert "a turn-based game against the computer" in prompt
     assert f"exactly {TIER.stages} stages" in prompt
     styles = ", ".join(generation_settings.tiers[TIER].input_styles)
     assert f"Allowed input styles for this tier: {styles}." in prompt
     assert f"at {keys_turns_per_second():g} turns per second" in prompt
     for example in generation_settings.voice_examples:
-        assert _seed_prompt(example) in prompt
+        assert _seed_prompt(example) not in prompt
 
 
 def _stage(style: str) -> dict[str, Any]:

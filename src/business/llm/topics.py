@@ -1,7 +1,8 @@
 """
 File: topics.py
-Description: Picks the topic for a new campaign. Our code chooses at
-    random from the tier's list in config/generation.toml, skipping
+Description: Picks the topic and the kind of program for a new campaign.
+    Our code chooses at random from the tier's lists in
+    config/generation.toml, skipping
     topics used recently, and the LLM only ever sees the one chosen
     topic, so a repeat (another Pong) happens only by chance.
 Author(s): Tyler Black
@@ -67,3 +68,11 @@ class TopicPicker:
         used = {topic_of(slug) for slug in recent_slugs}
         fresh = [topic for topic in topics if topic_slug(topic) not in used]
         return self._rng.choice(fresh or list(topics))
+
+    def pick_shape(self, shapes: Sequence[str]) -> str:
+        """Return one kind of program, at random, from the tier's list.
+
+        Picked by our code, like the topic, so campaigns differ in
+        structure and not only in story.
+        """
+        return self._rng.choice(list(shapes))

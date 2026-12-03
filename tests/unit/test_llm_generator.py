@@ -22,7 +22,7 @@ from src.business.llm.generator import (
     CampaignGenerator,
     GenerationResult,
 )
-from src.business.llm.prompts import PromptBuilder
+from src.business.llm.prompts import DEFAULT_SHAPE, PromptBuilder
 from src.business.llm.schemas import (
     BUILD_SCHEMA,
     PLAN_SCHEMA,
@@ -176,7 +176,7 @@ def test_accepted_two_stage_campaign(
         "stages": stages,
     }
     assert result.log == [
-        f"plan: {TOPIC!r}",
+        f"plan: {TOPIC!r} ({DEFAULT_SHAPE})",
         "Stage 1: accepted",
         "Stage 2: accepted",
     ]

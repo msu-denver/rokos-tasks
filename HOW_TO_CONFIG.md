@@ -212,6 +212,7 @@ Edit these files yourself; no agent or code change is needed.
 | Make `keys` games faster or slower | `game.toml` `keys_turns_per_second` (now 4). The generator is told the same rate |
 | Keep real-time games off a tier | `generation.toml` `[tiers.<tier>]` `input_styles`: remove `"keys"` (Beginner allows only `none` and `lines`) |
 | Add or ban topics | `generation.toml` `[tiers.<tier>]` `topics` |
+| Change what kinds of program a tier gets (control panel, board game, text adventure, ...) | `generation.toml` `[tiers.<tier>]` `shapes`. Our code picks one at random with the topic, so campaigns differ in structure, not just story |
 | Use a different model for a job | `llm.toml` `[roles.<job>]` `deployment` and `model` (and a price for it) |
 | Spend less per campaign | Lower `reasoning_effort` (`minimal`, `low`, `medium`, `high`) or `max_output_tokens`, or use a cheaper model for `solver` |
 | Change the caps | `llm.toml` `[budget]`. For one run only: `LLM_TOTAL_BUDGET_USD` / `LLM_DAILY_BUDGET_USD` in the shell |

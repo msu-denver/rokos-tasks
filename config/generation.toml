@@ -9,7 +9,9 @@
 # background refill job reads it at the start of each pass.
 #
 # Topic rule: our code picks one topic at random from the tier's list and the
-# LLM only ever sees that one topic. It never sees the titles already in the
+# LLM only ever sees that one topic. It also picks one kind of program from
+# the tier's "shapes" at random, so campaigns differ in structure, not just
+# in story. It never sees the titles already in the
 # pool, because LLMs fixate on whatever is in the prompt. Repeats happen only
 # by chance, and `avoid_recent` makes even those rare.
 
@@ -55,6 +57,13 @@ Use print, variables, if, a simple while or for loop, and input() for one
 word or number at a time. No real-time games, no grids bigger than about
 10x10, no tricky parsing. One new idea per stage.
 """
+shapes = [
+    "a display that changes when I type a command",
+    "a guessing or quiz game against the computer",
+    "a calculator or converter for one everyday thing",
+    "a picture drawn from a few numbers I type",
+    "a timer or countdown that I step through",
+]
 topics = [
     "Traffic Light", "Etch-a-Sketch", "Number Guessing Game", "Tip Calculator",
     "Thermostat", "Countdown Timer", "Magic 8-Ball", "Grocery List",
@@ -74,6 +83,15 @@ Simple state that changes with each input: counters, a small dictionary or
 list, a few commands. Edge cases are allowed when the prompt states them
 plainly (an unknown command changes nothing, a value can't go below zero).
 """
+shapes = [
+    "a control panel for a device",
+    "a turn-based game against the computer",
+    "a list or inventory manager",
+    "a drawing on a small grid",
+    "a scorekeeper or tally for a game",
+    "a calculator or converter that remembers its history",
+    "a short text adventure with a few rooms",
+]
 topics = [
     "Vending Machine", "Hangman", "Bank Account", "Stopwatch", "To-Do List",
     "Rock Paper Scissors", "Coffee Order Queue", "Library Checkout",
@@ -94,6 +112,14 @@ Each stage adds a mechanic that interacts with the earlier ones (spreading,
 collisions, scoring). Think, then type: the hard part should be getting the
 logic right, not the amount of code.
 """
+shapes = [
+    "a board game on a grid",
+    "a real-time arcade game played with keys",
+    "a simulation that advances one step each turn",
+    "a puzzle with a win and a lose state",
+    "a small command language with variables",
+    "a two-player game on one keyboard",
+]
 topics = [
     "ASCII Pong", "Minesweeper", "Tic-Tac-Toe", "Connect Four", "Sokoban",
     "Conway's Game of Life", "Battleship", "Maze Runner", "Lights Out",
@@ -114,6 +140,14 @@ the prompt. Real-time keys games are welcome if a human can play them at the
 configured turn rate. Later stages may change an earlier rule (the Overlord
 changes its mind), but only between stages and always in plain words.
 """
+shapes = [
+    "a real-time arcade game played with keys",
+    "a simulation with several interacting parts",
+    "a board game with rules that build on each other",
+    "an editor for text or a grid",
+    "a scheduler or dispatcher with a queue of jobs",
+    "a strategy game against the computer",
+]
 topics = [
     "ASCII Snake", "Wave Defense Simulator", "Tetris Lite", "Space Invaders",
     "Checkers", "Pac-Man Maze", "Elevator Bank", "Train Network",
@@ -133,6 +167,13 @@ Systems with several interacting parts and rules that build on each other
 across all five stages. Expect the player to plan data structures. Every
 rule is still stated exactly; nothing is hidden.
 """
+shapes = [
+    "a role-playing game with stats and turns",
+    "a system of several interacting machines",
+    "an economy or market simulation",
+    "a game engine for a board game with many rules",
+    "a planner that searches for the best move",
+]
 topics = [
     "Dungeon Crawler", "Turn-Based Combat", "Chess Moves", "Card Game Engine",
     "Rogue-like Level", "Factory Line", "City Builder", "Stock Exchange",
@@ -152,6 +193,13 @@ Computer-science projects: interpreters, schedulers, virtual machines,
 allocators. Precise specifications with many edge cases, each stated exactly.
 Brutal but fair: a strong programmer can finish each stage in the time.
 """
+shapes = [
+    "an interpreter for a tiny language",
+    "a virtual machine with its own instructions",
+    "a scheduler or allocator for a computer",
+    "a database with a query language",
+    "a compiler or assembler for a tiny language",
+]
 topics = [
     "Mini Stack VM", "CPU Process Scheduler", "Regex Matcher",
     "Memory Allocator", "Tiny Lisp Interpreter", "Assembler",

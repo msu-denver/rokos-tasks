@@ -41,7 +41,9 @@ class ScriptedGenerator:
         self._results = list(results)
         self.topics: list[str] = []
 
-    def generate(self, tier: Difficulty, topic: str) -> GenerationResult:
+    def generate(
+        self, tier: Difficulty, topic: str, shape: str = ""
+    ) -> GenerationResult:
         """Return or raise the next scripted result."""
         self.topics.append(topic)
         result = self._results.pop(0)

@@ -66,6 +66,7 @@ class TierGeneration:
     first_stage_styles: tuple[str, ...]
     guidance: str
     topics: tuple[str, ...]
+    shapes: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -184,8 +185,10 @@ def _tier(difficulty: Difficulty, table: Any) -> TierGeneration:
         raise ConfigError(
             f"{where}: first_stage_styles must be from input_styles"
         )
-    if not topics or not all(isinstance(topic, str) for topic in topics):
-        raise ConfigError(f"{where}: topics must be a list of names")
+    shapes = tuple(require(table, "shapes", list, where))
+    for name, values in (("topics", topics), ("shapes", shapes)):
+        if not values or not all(isinstance(value, str) for value in values):
+            raise ConfigError(f"{where}: {name} must be a list of names")
     return TierGeneration(
         input_styles=styles,
         new_lines_per_stage=require(table, "new_lines_per_stage", int, where),
@@ -194,6 +197,7 @@ def _tier(difficulty: Difficulty, table: Any) -> TierGeneration:
         first_stage_styles=first,
         guidance=require(table, "guidance", str, where).strip(),
         topics=topics,
+        shapes=shapes,
     )
 
 

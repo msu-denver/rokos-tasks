@@ -70,8 +70,10 @@ class CampaignFactory:
         recent = self._pool.recent_slugs(
             tier.value, self._settings.avoid_recent
         )
-        topic = self._picker.pick(self._settings.tiers[tier].topics, recent)
-        result = self._generator.generate(tier, topic)
+        guidance = self._settings.tiers[tier]
+        topic = self._picker.pick(guidance.topics, recent)
+        shape = self._picker.pick_shape(guidance.shapes)
+        result = self._generator.generate(tier, topic, shape)
         if result.accepted:
             logger.info("accepted %s campaign on %r", tier.value, topic)
         else:

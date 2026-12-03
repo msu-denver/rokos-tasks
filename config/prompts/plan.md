@@ -4,7 +4,7 @@
     Author(s): Tyler Black -#}
 # Task: plan one campaign
 
-Topic: **{{ topic }}**. Build a campaign around this topic. Make it your own: choose the details and the rules.
+Topic: **{{ topic }}**. Kind of program: **{{ shape }}**. Build this kind of program around this topic and make it your own: choose the details and the rules. If the two truly can't fit together, keep the topic and pick the closest kind of program.
 
 Difficulty tier: **{{ tier.label }}**. {{ tier.stages }} stages, {{ tier.minutes_per_stage }} minutes per stage, {{ tier.starting_lives }} lives.
 
@@ -37,7 +37,7 @@ Allowed input styles for this tier: {{ gen.input_styles | join(", ") }}. Use no 
 
 - `title`: the campaign's name (a few words).
 - `project`: two or three plain sentences describing the finished program, as its user would. Players see Stage 1's prompt, so put the short version of this there too.
-- `core_state`: one or two sentences naming the data the program keeps from Stage 1 on (for example "the door's position, from 0 for closed to 5 for open").
+- `core_state`: one or two sentences naming the data the program keeps from Stage 1 on, with its starting values and limits.
 - `stages`: exactly {{ tier.stages }} stages, numbered 1 to {{ tier.stages }}. Each has:
   - `stage`: its number.
   - `input`: its input style.

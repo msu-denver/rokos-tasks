@@ -23,6 +23,8 @@ from src.business.difficulty import Difficulty, keys_turns_per_second
 from src.business.llm.settings import GenerationSettings
 
 PROMPTS_FOLDER = "prompts"
+# Used when no kind of program was picked (older callers and tests).
+DEFAULT_SHAPE = "any kind of program that fits the topic"
 
 
 class PromptBuilder:
@@ -54,12 +56,15 @@ class PromptBuilder:
         """Return the solver's system message (it plays a human player)."""
         return self._render("solver_system.md")
 
-    def plan(self, tier: Difficulty, topic: str) -> str:
+    def plan(
+        self, tier: Difficulty, topic: str, shape: str = DEFAULT_SHAPE
+    ) -> str:
         """Return the plan call's message for one campaign."""
         return self._render(
             "plan.md",
             **self._tier_context(tier),
             topic=topic,
+            shape=shape,
             voice_examples=self._voice_examples(),
         )
 
