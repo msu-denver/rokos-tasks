@@ -1,12 +1,14 @@
 """
 File: run_repository.py
-Description: Persists runs and queries each player's progress and history.
+Description: Persists runs, queries each player's progress and history,
+    and lists the top scores for the leaderboard.
 Author(s): Tyler Black, Richard Hall
 """
 
 from datetime import datetime
+from typing import NamedTuple
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import load_only
 
 from src.data.models.campaign import Stage
@@ -15,6 +17,16 @@ from src.data.models.game_run import GameRun
 from src.data.models.submission import Submission
 from src.data.models.user import User
 from src.data.repositories.base_repository import BaseRepository
+
+
+class ScoreRow(NamedTuple):
+    """One leaderboard line as stored."""
+
+    run_id: int
+    username: str
+    score: int
+    difficulty: str
+    ended_at: datetime
 
 
 class RunRepository(BaseRepository[GameRun]):
@@ -124,3 +136,75 @@ class RunRepository(BaseRepository[GameRun]):
             .group_by(GameRun.campaign_id)
         )
         return dict(self._session.execute(query).all())
+
+    def top_scores(self, difficulty: str | None, limit: int) -> list[ScoreRow]:
+        """List the highest-scoring won runs, overall or for one tier.
+
+        Ties go to the earlier finish, then the lower run id. A won run
+        with no finish time has no place in that order and is left out.
+
+        Args:
+            difficulty: A tier value, or None for every tier.
+            limit: The most rows to return.
+
+        Returns:
+            The rows in leaderboard order.
+        """
+        query = (
+            select(
+                GameRun.id,
+                User.username,
+                GameRun.score,
+                GameRun.difficulty,
+                GameRun.ended_at,
+            )
+            .join(User, User.id == GameRun.user_id)
+            .where(GameRun.status == "won", GameRun.ended_at.is_not(None))
+            .order_by(
+                GameRun.score.desc(), GameRun.ended_at.asc(), GameRun.id.asc()
+            )
+            .limit(limit)
+        )
+        if difficulty is not None:
+            query = query.where(GameRun.difficulty == difficulty)
+        return [ScoreRow(*row) for row in self._session.execute(query)]
+
+    def rank_of(self, run: GameRun, difficulty: str | None) -> int:
+        """Return the won run's 1-based place, overall or within one tier.
+
+        Counts the won runs that sort ahead of it under the same order as
+        ``top_scores`` (higher score, or equal score and earlier finish,
+        or equal both and lower id), plus one.
+
+        Args:
+            run: A won run.
+            difficulty: A tier value, or None for every tier.
+
+        Returns:
+            The run's rank among the won runs counted.
+
+        Raises:
+            ValueError: If ``run.ended_at`` is None.
+        """
+        if run.ended_at is None:
+            raise ValueError("run must have an ended_at timestamp")
+        same_score = GameRun.score == run.score
+        ahead = or_(
+            GameRun.score > run.score,
+            and_(same_score, GameRun.ended_at < run.ended_at),
+            and_(
+                same_score,
+                GameRun.ended_at == run.ended_at,
+                GameRun.id < run.id,
+            ),
+        )
+        query = (
+            select(func.count())
+            .select_from(GameRun)
+            .where(
+                GameRun.status == "won", GameRun.ended_at.is_not(None), ahead
+            )
+        )
+        if difficulty is not None:
+            query = query.where(GameRun.difficulty == difficulty)
+        return self._session.execute(query).scalar_one() + 1
