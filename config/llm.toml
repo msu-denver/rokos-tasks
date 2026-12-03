@@ -86,14 +86,17 @@ output = 2.0
 
 # LLM_MODE=command (`make generate-local`): free dry runs on a model you
 # already pay for, such as Codex on a ChatGPT plan. Each call runs this
-# command with the prompt on stdin. {schema} is replaced with a file holding
+# command with the prompt on stdin. {model} and {effort} become the calling
+# job's model and reasoning_effort from [roles] above, so a dry run uses the
+# same model per job as live mode. {schema} is replaced with a file holding
 # the reply's JSON Schema and {output} with a file the reply is read from;
 # without {output}, the reply is read from stdout. LLM_COMMAND in the
 # environment (a shell-style string) overrides it for one run.
 [command]
 argv = [
     "codex", "exec", "--skip-git-repo-check", "--ephemeral",
-    "--sandbox", "read-only", "--model", "gpt-5.4-mini",
+    "--sandbox", "read-only", "--model", "{model}",
+    "-c", "model_reasoning_effort={effort}",
     "--output-schema", "{schema}", "--output-last-message", "{output}", "-",
 ]
 timeout_seconds = 600

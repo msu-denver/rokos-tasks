@@ -139,6 +139,13 @@ def _embedded_object(text: str) -> Any:
         raise LlmReplyError(f"the reply wasn't valid JSON: {error}") from error
 
 
+def _fill(part: str, values: dict[str, str]) -> str:
+    """Replace each placeholder in one command-line argument."""
+    for placeholder, value in values.items():
+        part = part.replace(placeholder, value)
+    return part
+
+
 def _is_timeout(error: OSError) -> bool:
     """Return True if ``error`` (or the reason it wraps) is a timeout."""
     reason = getattr(error, "reason", None)
@@ -328,11 +335,18 @@ class CommandLlmClient:
         argv: list[str],
         timeout: float,
         run: Callable[..., subprocess.CompletedProcess] = subprocess.run,
+        settings: LlmSettings | None = None,
     ) -> None:
-        """Run ``argv`` per call; see config/llm.toml [command]."""
+        """Run ``argv`` per call; see config/llm.toml [command].
+
+        With ``settings``, ``{model}`` and ``{effort}`` in ``argv`` become
+        the calling job's model and reasoning effort from llm.toml, so a
+        dry run uses the same model per job as live mode would.
+        """
         self._argv = argv
         self._timeout = timeout
         self._run = run
+        self._settings = settings
 
     def complete(self, request: LlmRequest) -> LlmReply:
         """Run the command with the prompt on stdin and parse its reply.
@@ -357,12 +371,12 @@ class CommandLlmClient:
             schema_file = Path(folder) / "schema.json"
             output_file = Path(folder) / "reply.txt"
             schema_file.write_text(json.dumps(request.schema))
-            argv = [
-                part.replace("{schema}", str(schema_file)).replace(
-                    "{output}", str(output_file)
-                )
-                for part in self._argv
-            ]
+            values = {
+                "{schema}": str(schema_file),
+                "{output}": str(output_file),
+                **self._role_values(request.role),
+            }
+            argv = [_fill(part, values) for part in self._argv]
             stdout = self._call(argv, prompt)
             text = (
                 output_file.read_text(encoding="utf-8")
@@ -370,6 +384,16 @@ class CommandLlmClient:
                 else stdout
             )
         return LlmReply(parse_json_reply(text))
+
+    def _role_values(self, role: str) -> dict[str, str]:
+        """Return the job's ``{model}`` and ``{effort}``, if known."""
+        if self._settings is None:
+            return {}
+        settings = self._settings.role(role)
+        return {
+            "{model}": settings.model,
+            "{effort}": settings.reasoning_effort,
+        }
 
     def _call(self, argv: list[str], prompt: str) -> str:
         """Run the command; return its stdout or fail clearly."""
@@ -537,7 +561,9 @@ def build_llm_client(
         client: LlmClient = ReplayLlmClient(Path(replay_file))
     elif mode == "command":
         client = CommandLlmClient(
-            settings.command, settings.command_timeout_seconds
+            settings.command,
+            settings.command_timeout_seconds,
+            settings=settings,
         )
     else:
         client = _live_client(settings, ledger_factory, environ)

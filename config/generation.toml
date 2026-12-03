@@ -37,13 +37,18 @@ max_attempts_per_pass = 4
 interval_seconds = 300
 
 # Per-tier guidance. Difficulty is brain power AND code length: the numbers
-# are a baseline for the generator, never a hard rule. "input_styles" is the
-# only hard rule here: a plan that uses another style is sent back.
+# are a baseline for the generator, never a hard rule. The hard rules here
+# are "input_styles" (a plan that uses another style is sent back) and
+# "first_stage_styles" (Stage 1's style; without "none", Stage 1 must read
+# input, so printing fixed text can't pass it). "prompt_words" caps how long
+# a stage prompt should be, so a player understands it in under a minute.
 
 [tiers.beginner]
 input_styles = ["none", "lines"]
 new_lines_per_stage = 15
-rules_per_stage = "2 to 3"
+rules_per_stage = "1 to 2"
+prompt_words = 60
+first_stage_styles = ["none", "lines"]
 guidance = """
 A first-week programmer must be able to finish each stage in the time limit.
 Use print, variables, if, a simple while or for loop, and input() for one
@@ -61,7 +66,9 @@ topics = [
 [tiers.easy]
 input_styles = ["none", "lines", "keys"]
 new_lines_per_stage = 20
-rules_per_stage = "3 to 4"
+rules_per_stage = "2 to 3"
+prompt_words = 80
+first_stage_styles = ["lines"]
 guidance = """
 Simple state that changes with each input: counters, a small dictionary or
 list, a few commands. Edge cases are allowed when the prompt states them
@@ -78,7 +85,9 @@ topics = [
 [tiers.medium]
 input_styles = ["none", "lines", "keys"]
 new_lines_per_stage = 30
-rules_per_stage = "4 to 6"
+rules_per_stage = "3 to 5"
+prompt_words = 110
+first_stage_styles = ["lines", "keys"]
 guidance = """
 Real games and simulations on a small grid or with several pieces of state.
 Each stage adds a mechanic that interacts with the earlier ones (spreading,
@@ -96,7 +105,9 @@ topics = [
 [tiers.hard]
 input_styles = ["none", "lines", "keys"]
 new_lines_per_stage = 40
-rules_per_stage = "6 to 8"
+rules_per_stage = "4 to 6"
+prompt_words = 140
+first_stage_styles = ["lines", "keys"]
 guidance = """
 More state, more interacting rules, and nastier edge cases, stated exactly in
 the prompt. Real-time keys games are welcome if a human can play them at the
@@ -114,7 +125,9 @@ topics = [
 [tiers.expert]
 input_styles = ["none", "lines", "keys"]
 new_lines_per_stage = 50
-rules_per_stage = "6 to 10"
+rules_per_stage = "5 to 8"
+prompt_words = 160
+first_stage_styles = ["lines", "keys"]
 guidance = """
 Systems with several interacting parts and rules that build on each other
 across all five stages. Expect the player to plan data structures. Every
@@ -131,7 +144,9 @@ topics = [
 [tiers.impossible]
 input_styles = ["none", "lines", "keys"]
 new_lines_per_stage = 60
-rules_per_stage = "8 to 12"
+rules_per_stage = "6 to 10"
+prompt_words = 180
+first_stage_styles = ["lines", "keys"]
 guidance = """
 Computer-science projects: interpreters, schedulers, virtual machines,
 allocators. Precise specifications with many edge cases, each stated exactly.

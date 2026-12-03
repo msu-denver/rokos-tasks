@@ -62,6 +62,8 @@ class TierGeneration:
     input_styles: tuple[str, ...]
     new_lines_per_stage: int
     rules_per_stage: str
+    prompt_words: int
+    first_stage_styles: tuple[str, ...]
     guidance: str
     topics: tuple[str, ...]
 
@@ -174,15 +176,22 @@ def _tier(difficulty: Difficulty, table: Any) -> TierGeneration:
     if not isinstance(table, dict):
         raise ConfigError(f"{where} is missing")
     styles = tuple(require(table, "input_styles", list, where))
+    first = tuple(require(table, "first_stage_styles", list, where))
     topics = tuple(require(table, "topics", list, where))
     if not styles or any(style not in INPUT_STYLES for style in styles):
         raise ConfigError(f"{where}: input_styles must be from {INPUT_STYLES}")
+    if not first or any(style not in styles for style in first):
+        raise ConfigError(
+            f"{where}: first_stage_styles must be from input_styles"
+        )
     if not topics or not all(isinstance(topic, str) for topic in topics):
         raise ConfigError(f"{where}: topics must be a list of names")
     return TierGeneration(
         input_styles=styles,
         new_lines_per_stage=require(table, "new_lines_per_stage", int, where),
         rules_per_stage=str(require(table, "rules_per_stage", str, where)),
+        prompt_words=require(table, "prompt_words", int, where),
+        first_stage_styles=first,
         guidance=require(table, "guidance", str, where).strip(),
         topics=topics,
     )

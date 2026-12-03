@@ -6,6 +6,8 @@
 
 Our validator rejected your Stage {{ stage.stage }}. This is your one chance to fix it; if it fails again, the whole campaign is thrown away.
 
+The project: {{ plan.project }}
+
 ## Why it was rejected
 
 {% for problem in problems %}

@@ -651,3 +651,29 @@ def test_timeout_says_where_to_raise_it(
     with pytest.raises(LlmUnavailableError, match="timeout_seconds"):
         _live(llm_settings, live_dependencies).complete(REQUEST)
     live_dependencies.release.assert_not_called()
+
+
+def test_command_uses_each_jobs_model_and_effort(
+    llm_settings: LlmSettings,
+) -> None:
+    """{model} and {effort} become the calling job's settings."""
+    seen: list[list[str]] = []
+
+    def run(argv: list[str], **_: Any) -> subprocess.CompletedProcess:
+        seen.append(argv)
+        return subprocess.CompletedProcess(argv, 0, json.dumps(REPLY), "")
+
+    client = CommandLlmClient(
+        ["tool", "--model", "{model}", "effort={effort}"],
+        9,
+        run=run,
+        settings=llm_settings,
+    )
+    client.complete(REQUEST)
+    role = llm_settings.role(REQUEST.role)
+    assert seen[0] == [
+        "tool",
+        "--model",
+        role.model,
+        f"effort={role.reasoning_effort}",
+    ]

@@ -161,23 +161,38 @@ class CampaignGenerator:
             return ["the plan needs a title"]
         if len(title) > MAX_TITLE_CHARS:
             return [f"the title must be at most {MAX_TITLE_CHARS} characters"]
+        if not _text(plan.get("project")) or not _text(plan.get("core_state")):
+            return ["the plan needs the project and its core_state"]
         if not isinstance(stages, list) or len(stages) != tier.stages:
             return [
                 f"a {tier.label} campaign has exactly {tier.stages} stages"
             ]
-        allowed = self._settings.tiers[tier].input_styles
         problems = []
         for number, stage in enumerate(stages, start=1):
-            if not isinstance(stage, dict) or stage.get("stage") != number:
-                problems.append(f"stages must be numbered 1 to {tier.stages}")
-            elif stage.get("input") not in allowed:
-                problems.append(
-                    f"Stage {number} uses input {stage.get('input')!r}; "
-                    f"{tier.label} allows only {', '.join(allowed)}"
-                )
-            elif not stage.get("prompt") or not stage.get("check_plan"):
-                problems.append(f"Stage {number} needs a prompt and plan")
+            problems += self._stage_plan_problems(tier, number, stage)
         return problems
+
+    def _stage_plan_problems(
+        self, tier: Difficulty, number: int, stage: Any
+    ) -> list[str]:
+        """Return how one planned stage breaks the tier's rules."""
+        guidance = self._settings.tiers[tier]
+        allowed = (
+            guidance.first_stage_styles
+            if number == 1
+            else guidance.input_styles
+        )
+        if not isinstance(stage, dict) or stage.get("stage") != number:
+            return [f"stages must be numbered 1 to {tier.stages}"]
+        if stage.get("input") not in allowed:
+            return [
+                f"Stage {number} uses input {stage.get('input')!r}; on "
+                f"{tier.label} it may use only {', '.join(allowed)}"
+            ]
+        fields = ("goal", "prompt", "check_plan")
+        if not all(_text(stage.get(name)) for name in fields):
+            return [f"Stage {number} needs a goal, a prompt, and a check plan"]
+        return []
 
     def _stages(
         self, tier: Difficulty, plan: dict[str, Any], log: list[str]
@@ -347,6 +362,11 @@ def _stage_record(stage: dict[str, Any]) -> dict[str, Any]:
         key: stage[key]
         for key in ("stage", "prompt", "input", *PROGRAM_FIELDS)
     }
+
+
+def _text(value: Any) -> bool:
+    """Return True for a non-blank string."""
+    return isinstance(value, str) and bool(value.strip())
 
 
 def _feedback(problems: list[str]) -> str:

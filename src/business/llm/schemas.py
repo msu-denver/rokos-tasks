@@ -30,6 +30,8 @@ _PROGRAMS = {
 PLAN_SCHEMA = _object(
     {
         "title": _TEXT,
+        "project": _TEXT,
+        "core_state": _TEXT,
         "stages": {
             "type": "array",
             "items": _object(
@@ -39,6 +41,7 @@ PLAN_SCHEMA = _object(
                         "type": "string",
                         "enum": ["none", "lines", "keys"],
                     },
+                    "goal": _TEXT,
                     "prompt": _TEXT,
                     "check_plan": _TEXT,
                 }

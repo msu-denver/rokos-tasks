@@ -6,9 +6,17 @@
 
 Tier: {{ tier.label }} ({{ tier.stages }} stages, {{ tier.minutes_per_stage }} minutes each).
 
+## The project
+
+{{ plan.project }}
+
+Core state: {{ plan.core_state }}
+
 ## The whole plan (for context)
 {% for planned in plan.stages %}
 ### Stage {{ planned.stage }} (input: {{ planned.input }}){% if planned.stage == stage.stage %} <- the one you are building{% endif %}
+
+Goal: {{ planned.goal }}
 
 {{ planned.prompt }}
 
