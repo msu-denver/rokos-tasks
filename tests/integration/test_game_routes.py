@@ -1,7 +1,7 @@
 """
 File: test_game_routes.py
 Description: Tests difficulty availability, run creation, and ownership.
-Author(s): Tyler Black, Steph Rivera
+Author(s): Tyler Black, Steph Rivera, Richard Hall
 """
 
 import json
@@ -351,6 +351,13 @@ def test_finished_run_shows_its_result(
     assert f'data-testid="game-result-heading">{heading}</h1>' in html
     assert f"<title>{heading} - Roko's Tasks</title>" in html
     assert re.search(r'data-testid="game-result-total">0<', html)
+    # US9: only a win shows the bonus for its lives (4 on Beginner).
+    bonus = re.search(r'data-testid="game-result-bonus">(\d+)<', html)
+    if status == "won":
+        assert bonus is not None and bonus[1] == "600"
+    else:
+        assert bonus is None
+        assert 'data-testid="game-result-bonus-row"' not in html
     assert 'data-testid="game-run-over"' not in html
     assert "tier-badge--beginner" in html
     _assert_no_game_screen(html)

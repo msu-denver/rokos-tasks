@@ -4,7 +4,7 @@ Description: Selenium coverage for US7: a pass opens the next stage with
     the checkpoint code (or the player's saved draft), a fail costs a life
     and keeps the player's code in the editor, and a finished run shows
     the victory or game-over screen with its score breakdown.
-Author(s): Tyler Black
+Author(s): Tyler Black, Richard Hall
 """
 
 import json
@@ -183,7 +183,11 @@ def test_clearing_the_last_stage_shows_victory(
     db_session: Session,
     seeded_beginner: int,
 ) -> None:
-    """US7 AC3: the last pass shows Victory with one row per stage."""
+    """US7 AC3, US9 AC1: Victory shows each stage, the bonus, and total.
+
+    A Beginner win with no failed submit keeps all four lives, so the
+    survival bonus is 600 and the total is the stage points plus it.
+    """
     ready = start_run(browser, live_server, db_session, "beginner")
     for stage in TRAFFIC["stages"]:
         write_code(browser, ready, stage["reference_program"])
@@ -196,8 +200,11 @@ def test_clearing_the_last_stage_shows_victory(
     rows = breakdown.find_elements(*selector("game-result-row"))
     assert len(rows) == len(TRAFFIC["stages"])
     points = sum(int(row.text.split()[-1]) for row in rows)
+    assert points > 0
+    bonus = int(browser.find_element(*selector("game-result-bonus")).text)
+    assert bonus == 600
     total = browser.find_element(*selector("game-result-total"))
-    assert int(total.text) == points > 0
+    assert int(total.text) == points + bonus
     drafts = browser.execute_script(
         "return Object.keys(localStorage).filter("
         "(key) => key.startsWith(arguments[0]))",

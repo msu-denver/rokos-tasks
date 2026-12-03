@@ -1,8 +1,9 @@
 {#
 File: result.html
 Description: The victory or game-over screen for a finished run (US7):
-    the points from each cleared stage and the run's total score.
-Author(s): Tyler Black
+    the points from each cleared stage, a win's survival bonus (US9),
+    and the run's total score.
+Author(s): Tyler Black, Richard Hall
 #}
 <section class="floating-panel floating-panel--form game-result" data-testid="game-result"
          aria-labelledby="game-result-heading">
@@ -17,6 +18,12 @@ Author(s): Tyler Black
         <dd>{{ row.points }}</dd>
       </div>
     {% endfor %}
+    {% if result.bonus is not none %}
+      <div class="game-result-row" data-testid="game-result-bonus-row">
+        <dt>Survival bonus</dt>
+        <dd data-testid="game-result-bonus">{{ result.bonus }}</dd>
+      </div>
+    {% endif %}
   </dl>
   <dl class="game-result-score">
     <div class="game-result-row">

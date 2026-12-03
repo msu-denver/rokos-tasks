@@ -149,20 +149,48 @@ def test_failing_submit_costs_a_life_and_records_attempt(
 def test_beginner_campaign_can_be_won(
     player: FlaskClient, seeded_beginner: int, db_session: Session
 ) -> None:
-    """#19 AC1, US7 AC3: pass both Beginner stages to win the run."""
+    """#19 AC1, US7 AC3, US9 AC1: pass both Beginner stages to win.
+
+    The saved score is the stage points plus 150 for each of the four
+    lives left.
+    """
     run_id = start_run(player, "beginner")
+    stage_points = 0
     for number, stage in enumerate(TRAFFIC["stages"], start=1):
         response = submit(player, run_id, stage["reference_program"], number)
         assert response.status_code == 200
         body = response.get_json()
         assert body["verdict"]["passed"] is True
         assert body["run"]["stage_points"] > 0
+        stage_points += body["run"]["stage_points"]
     assert body["run"]["status"] == "won"
     assert body["stage"] is None
     run = db_session.get_one(GameRun, run_id)
     assert (run.status, run.current_stage, run.lives) == ("won", 2, 4)
-    assert run.score == body["run"]["score"] > body["run"]["stage_points"]
+    assert run.score == body["run"]["score"] == stage_points + 4 * 150
     assert player.get(f"/play/{run_id}").status_code == 200
+
+
+@requires_host_play
+def test_win_with_two_lives_adds_survival_bonus(
+    player: FlaskClient, seeded_beginner: int, db_session: Session
+) -> None:
+    """US9 AC1: a win with 2 lives left saves stage points plus 300."""
+    run_id = start_run(player, "beginner")
+    first, second = TRAFFIC["stages"]
+    for lives in (3, 2):
+        failed = submit(player, run_id, first["broken_program"]).get_json()
+        assert failed["run"]["lives"] == lives
+    stage_points = 0
+    for number, stage in enumerate((first, second), start=1):
+        body = submit(
+            player, run_id, stage["reference_program"], number
+        ).get_json()
+        assert body["verdict"]["passed"] is True
+        stage_points += body["run"]["stage_points"]
+    assert (body["run"]["status"], body["run"]["lives"]) == ("won", 2)
+    run = db_session.get_one(GameRun, run_id)
+    assert run.score == body["run"]["score"] == stage_points + 300
 
 
 @requires_host_play
