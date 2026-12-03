@@ -139,6 +139,12 @@ def _embedded_object(text: str) -> Any:
         raise LlmReplyError(f"the reply wasn't valid JSON: {error}") from error
 
 
+def _is_timeout(error: OSError) -> bool:
+    """Return True if ``error`` (or the reason it wraps) is a timeout."""
+    reason = getattr(error, "reason", None)
+    return isinstance(error, TimeoutError) or isinstance(reason, TimeoutError)
+
+
 def _estimated_input_tokens(request: LlmRequest) -> int:
     """Return an upper bound on a request's input tokens."""
     text = request.system + request.user + json.dumps(request.schema)
@@ -272,6 +278,13 @@ class LiveLlmClient:
                 raise LlmRefusedError(message) from error
             raise LlmUnavailableError(message) from error
         except (urllib.error.URLError, OSError) as error:
+            if _is_timeout(error):
+                raise LlmUnavailableError(
+                    "Azure took longer than "
+                    f"{self._settings.live_timeout_seconds:g} seconds to "
+                    "answer (raise [live] timeout_seconds in "
+                    "config/llm.toml)"
+                ) from error
             raise LlmUnavailableError(f"Azure unreachable: {error}") from error
         except json.JSONDecodeError as error:
             raise LlmUnavailableError("Azure sent invalid JSON") from error

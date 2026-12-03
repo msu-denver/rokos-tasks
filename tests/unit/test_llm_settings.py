@@ -44,7 +44,7 @@ def test_real_llm_settings() -> None:
     config = settings.load_llm_settings()
     assert config.total_budget_usd == 85.0
     assert config.daily_budget_usd == 10.0
-    assert config.live_timeout_seconds == 240.0
+    assert config.live_timeout_seconds == 600.0
     assert config.command_timeout_seconds == 600.0
     assert {"{schema}", "{output}"} <= set(config.command)
     assert config.roles == {

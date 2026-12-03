@@ -230,7 +230,7 @@ def test_http_error_redacts_key_and_releases_reservation(
 
 @pytest.mark.parametrize(
     "error",
-    [URLError("offline"), OSError("connection lost"), TimeoutError("slow")],
+    [URLError("offline"), OSError("connection lost")],
 )
 def test_live_network_error(
     llm_settings: LlmSettings, live_dependencies: Mock, error: OSError
@@ -638,3 +638,16 @@ def test_recording_replays_unusable_replies(tmp_path: Path) -> None:
 
     with pytest.raises(LlmReplyError, match="no JSON"):
         ReplayLlmClient(path).complete(REQUEST)
+
+
+@pytest.mark.parametrize(
+    "error", [TimeoutError("slow"), URLError(TimeoutError())]
+)
+def test_timeout_says_where_to_raise_it(
+    llm_settings: LlmSettings, live_dependencies: Mock, error: OSError
+) -> None:
+    """A slow Azure reply names the setting that controls the wait."""
+    live_dependencies.open.side_effect = error
+    with pytest.raises(LlmUnavailableError, match="timeout_seconds"):
+        _live(llm_settings, live_dependencies).complete(REQUEST)
+    live_dependencies.release.assert_not_called()

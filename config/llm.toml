@@ -18,8 +18,9 @@ daily_usd = 10.0
 
 [live]
 # Seconds to wait for one Azure reply before giving up (no automatic
-# retries: a failed call is reported, never repeated in a loop).
-timeout_seconds = 240
+# retries: a failed call is reported, never repeated in a loop). A late
+# stage's build call can reason for several minutes, so leave room.
+timeout_seconds = 600
 
 # One section per job. "deployment" is the Azure deployment name you created
 # in the portal; "model" is the model behind it (used to look up its price).
