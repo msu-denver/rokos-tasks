@@ -5,7 +5,7 @@ Description: Unit tests for the leaderboard's tables: ranking, the tier
 Author(s): Richard Hall
 """
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from unittest.mock import Mock, call
 
 import pytest
@@ -43,6 +43,20 @@ def test_top_ranks_a_tiers_rows(runs: Mock) -> None:
         LeaderboardEntry(2, 12, "Grace", 700, Difficulty.BEGINNER, NOON),
     ]
     runs.top_scores.assert_called_once_with("hard", LEADERBOARD_SIZE)
+
+
+def test_top_reports_the_finish_time_in_utc(runs: Mock) -> None:
+    """The date shown is the UTC date, whatever zone the database used."""
+    denver = timezone(timedelta(hours=-7))
+    late_evening = datetime(2026, 11, 30, 20, 0, tzinfo=denver)
+    runs.top_scores.return_value = [
+        ScoreRow(11, "Ada", 900, "hard", late_evening)
+    ]
+
+    (entry,) = LeaderboardService(runs).top()
+
+    assert entry.finished_at.utcoffset() == timedelta(0)
+    assert entry.finished_at.date().isoformat() == "2026-12-01"
 
 
 def test_top_defaults_to_twenty_overall(runs: Mock) -> None:

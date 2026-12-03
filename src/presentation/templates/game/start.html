@@ -1,7 +1,7 @@
 {#
 File: start.html
 Description: Campaign start screen with tier choices and run confirmation.
-Author(s): Tyler Black
+Author(s): Tyler Black, Richard Hall
 #}
 {% extends "base.html" %}
 
@@ -25,9 +25,12 @@ Author(s): Tyler Black
 <div class="floating-panel start-panel">
   <div class="start-heading">
     <h1 data-testid="start-title">Start a run</h1>
-    {% if resume_run_id %}
-      <a class="btn btn-secondary" href="{{ url_for('game.play', run_id=resume_run_id) }}" data-testid="start-resume-run">Resume run</a>
-    {% endif %}
+    <div class="start-actions">
+      <a class="btn btn-secondary" href="{{ url_for('leaderboard.leaderboard') }}" data-testid="start-leaderboard-link">Leaderboard</a>
+      {% if resume_run_id %}
+        <a class="btn btn-secondary" href="{{ url_for('game.play', run_id=resume_run_id) }}" data-testid="start-resume-run">Resume run</a>
+      {% endif %}
+    </div>
   </div>
   {% if error %}
     <p class="start-error" role="alert" data-testid="start-error">{{ error }}</p>

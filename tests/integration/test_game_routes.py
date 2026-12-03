@@ -86,6 +86,15 @@ def test_start_screen_hides_resume_for_player_without_runs(
     )
 
 
+def test_start_screen_links_to_the_leaderboard(player: FlaskClient) -> None:
+    """US9: the start screen links to the leaderboard."""
+    html = player.get("/start").get_data(as_text=True)
+    assert re.search(
+        r'<a[^>]*href="/leaderboard"[^>]*data-testid="start-leaderboard-link"',
+        html,
+    )
+
+
 @pytest.mark.parametrize("status", ["won", "lost", "abandoned"])
 def test_start_screen_hides_resume_for_finished_run(
     player: FlaskClient, seeded_beginner: int, db_session: Session, status: str

@@ -5,7 +5,7 @@ Author(s): Richard Hall
 """
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 
 from src.business.difficulty import Difficulty
 from src.data.repositories.run_repository import RunRepository
@@ -22,6 +22,7 @@ class LeaderboardEntry:
     username: str
     score: int
     difficulty: Difficulty
+    # In UTC, so the date shown doesn't depend on the database's zone.
     finished_at: datetime
 
 
@@ -68,7 +69,7 @@ class LeaderboardService:
                 row.username,
                 row.score,
                 Difficulty(row.difficulty),
-                row.ended_at,
+                row.ended_at.astimezone(UTC),
             )
             for rank, row in enumerate(
                 self._runs.top_scores(tier, limit), start=1

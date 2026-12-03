@@ -524,6 +524,12 @@ a:hover {
   margin: 0;
 }
 
+.start-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+}
+
 .tier-grid {
   display: grid;
   grid-template-columns: repeat(
@@ -1097,6 +1103,79 @@ Wide output scrolls in the body instead of widening the window.
 .game-result-score dd {
   color: var(--ink-strong);
   font-weight: 700;
+}
+
+/* Leaderboard (US9): the overall table, then a grid of tier tables */
+.leaderboard-tiers {
+  display: grid;
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(min(100%, calc(var(--grid-size) * 7)), 1fr)
+  );
+  gap: var(--space-6);
+  margin-top: var(--space-6);
+}
+
+/* A grid item must be allowed to shrink so its table can scroll */
+.leaderboard-board {
+  min-width: 0;
+}
+
+.leaderboard-board h2 {
+  margin: 0 0 var(--space-2);
+  font-family: var(--font-display);
+  font-size: var(--text-22);
+  line-height: 1.2;
+  color: var(--ink-strong);
+}
+
+/* A wide table scrolls inside its section, never the page */
+.leaderboard-scroll {
+  overflow-x: auto;
+}
+
+.leaderboard-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-14);
+}
+
+.leaderboard-table th,
+.leaderboard-table td {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: var(--border-1) solid var(--line);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.leaderboard-table th {
+  color: var(--muted);
+  font-size: var(--text-12);
+  font-weight: 600;
+}
+
+.leaderboard-table td {
+  font-family: var(--font-mono);
+}
+
+/* The longest username still wraps instead of widening the table */
+.leaderboard-table .leaderboard-player {
+  font-family: var(--font-body);
+  color: var(--ink-strong);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* Dozens of badges share the screen here, so they neither glow nor spin */
+.leaderboard-table .tier-badge {
+  filter: none;
+  text-shadow: none;
+  animation: none;
+}
+
+.leaderboard-empty {
+  margin: 0;
+  color: var(--muted);
 }
 
 /* The Overlord's stage: perspective floor, magenta horizon, scanlines */
