@@ -128,14 +128,16 @@ def test_failed_campaign_scores_zero(stage_points: int) -> None:
 
 
 @pytest.mark.blackbox
-@pytest.mark.parametrize(("stage_points", "lives"), [(-1, 1), (100, -1)])
+@pytest.mark.parametrize(
+    ("stage_points", "lives"), [(-1, 1), (-1, 0), (100, -1)]
+)
 def test_total_rejects_negative_inputs(stage_points: int, lives: int) -> None:
     """Verify the total rejects impossible stage points or lives.
 
     Purpose: check that an invalid campaign result is not scored.
-    Functionality tested: the total with negative stage points, and
-    with a negative life count.
-    Expected outcome: a ValueError is raised in both cases.
+    Functionality tested: the total with negative stage points (with and
+    without lives left), and with a negative life count.
+    Expected outcome: a ValueError is raised in all cases.
     """
     with pytest.raises(ValueError):
         ScoreCalculator.total(stage_points, lives)

@@ -11,7 +11,7 @@ Author(s): Richard Hall
 
 {% macro score_table(table, heading_id) %}
   {% if table.entries %}
-    <div class="leaderboard-scroll" role="region" aria-labelledby="{{ heading_id }}" tabindex="0">
+    <div class="leaderboard-scroll" data-testid="leaderboard-scroll" role="region" aria-labelledby="{{ heading_id }}" tabindex="0">
       <table class="leaderboard-table">
         <thead>
           <tr>
@@ -25,7 +25,7 @@ Author(s): Richard Hall
         <tbody>
           {% for entry in table.entries %}
             <tr{% if entry.mine %} class="leaderboard-row--mine" aria-current="true"{% endif %} data-testid="leaderboard-row">
-              <td><span data-testid="leaderboard-rank">{{ entry.rank }}</span>{% if entry.mine %}<span class="visually-hidden">Your run</span>{% endif %}</td>
+              <td><span data-testid="leaderboard-rank">{{ entry.rank }}</span>{% if entry.mine %}<span class="visually-hidden"> Your run</span>{% endif %}</td>
               <td class="leaderboard-player" data-testid="leaderboard-username">{{ entry.username }}</td>
               <td data-testid="leaderboard-score">{{ entry.score }}</td>
               <td data-testid="leaderboard-difficulty">
@@ -52,14 +52,14 @@ Author(s): Richard Hall
 {% block content %}
 <div class="floating-panel">
   <h1 data-testid="leaderboard-title">Leaderboard</h1>
-  <section class="leaderboard-board" data-testid="leaderboard-overall" aria-labelledby="leaderboard-overall-title">
+  <section class="leaderboard-board" data-testid="leaderboard-overall">
     <h2 id="leaderboard-overall-title">Overall</h2>
     {{ score_table(overall, "leaderboard-overall-title") }}
   </section>
   <div class="leaderboard-tiers">
     {% for table in tiers %}
       {% set heading_id = "leaderboard-tier-" ~ table.difficulty.value ~ "-title" %}
-      <section class="leaderboard-board" data-testid="leaderboard-tier-{{ table.difficulty.value }}" aria-labelledby="{{ heading_id }}">
+      <section class="leaderboard-board" data-testid="leaderboard-tier-{{ table.difficulty.value }}">
         <h2 id="{{ heading_id }}">{{ table.difficulty.label }}</h2>
         {{ score_table(table, heading_id) }}
       </section>

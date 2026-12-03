@@ -372,3 +372,5 @@ def test_won_run_with_no_finish_time_is_not_ranked(
     assert [row.run_id for row in runs.top_scores(None, 20)] == [dated.id]
     assert runs.rank_of(dated, None) == 1
     assert runs.rank_of(dated, "beginner") == 1
+    with pytest.raises(ValueError, match="ended_at"):
+        runs.rank_of(undated, None)

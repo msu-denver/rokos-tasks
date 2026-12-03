@@ -114,7 +114,9 @@ def test_boards_with_no_won_runs_are_empty() -> None:
 PLAYER_ID = 7
 
 
-def _own_run(run_id: int, status: str = "won") -> GameRun:
+def _own_run(
+    run_id: int, status: str = "won", ended_at: datetime | None = NOON
+) -> GameRun:
     """Build the Hard run the logged-in player asks to have marked."""
     return GameRun(
         id=run_id,
@@ -122,6 +124,7 @@ def _own_run(run_id: int, status: str = "won") -> GameRun:
         difficulty="hard",
         status=status,
         score=640,
+        ended_at=ended_at,
     )
 
 
@@ -232,6 +235,16 @@ def test_another_players_run_is_not_marked(runs: Mock) -> None:
 def test_run_that_was_not_won_is_not_marked(runs: Mock, status: str) -> None:
     """Only a won run is on the leaderboard, so only a won run is marked."""
     runs.get_for_user.return_value = _own_run(11, status)
+
+    boards = LeaderboardService(runs).boards(PLAYER_ID, 11)
+
+    assert _plain(boards)
+    runs.rank_of.assert_not_called()
+
+
+def test_undated_won_run_is_not_marked(runs: Mock) -> None:
+    """A won run with no finish time is unranked and never passed to rank."""
+    runs.get_for_user.return_value = _own_run(11, ended_at=None)
 
     boards = LeaderboardService(runs).boards(PLAYER_ID, 11)
 

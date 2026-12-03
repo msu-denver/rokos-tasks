@@ -48,7 +48,10 @@ def test_leaderboard_is_public_and_starts_empty(client: FlaskClient) -> None:
         "leaderboard-tier-expert",
         "leaderboard-tier-impossible",
     ):
-        assert 'data-testid="leaderboard-empty"' in section(html, test_id)
+        assert (
+            'data-testid="leaderboard-empty">'
+            "No one has survived the Overlord yet.<" in section(html, test_id)
+        )
 
 
 def test_won_run_shows_player_score_tier_and_date(
@@ -75,7 +78,8 @@ def test_won_run_shows_player_score_tier_and_date(
         assert "Your run" not in table
         # The table can scroll sideways, so the keyboard must reach it.
         assert re.search(
-            r'<div class="leaderboard-scroll" role="region" '
+            r'<div class="leaderboard-scroll" '
+            r'data-testid="leaderboard-scroll" role="region" '
             rf'aria-labelledby="{test_id}-title" tabindex="0">',
             table,
         )
@@ -199,7 +203,7 @@ def test_own_run_in_the_top_is_highlighted(
         # time with a lower id.
         assert 'data-testid="leaderboard-rank">4<' in mine
         # Screen readers get the mark as words, not only aria-current.
-        assert '<span class="visually-hidden">Your run</span>' in mine
+        assert '<span class="visually-hidden"> Your run</span>' in mine
         assert table.count(ROW) == 6
     assert html.count(MINE) == 2
     assert html.count("Your run") == 2
@@ -243,9 +247,22 @@ def test_run_parameter_that_is_not_the_players_won_run_is_ignored(
     lost = add_run(
         db_session, player_id, seeded_beginner, score=0, status="lost"
     )
+    undated = add_run(db_session, player_id, seeded_beginner, score=950)
+    undated.ended_at = None
     db_session.commit()
 
-    for value in (theirs.id, lost.id, "abc", "", 999999999, -1, 2**63, 10**30):
+    for value in (
+        theirs.id,
+        lost.id,
+        undated.id,
+        "abc",
+        "",
+        0,
+        999999999,
+        -1,
+        2**63,
+        10**30,
+    ):
         response = client.get(f"/leaderboard?run={value}")
         assert response.status_code == 200, value
         html = response.get_data(as_text=True)

@@ -413,7 +413,7 @@ _Added after the first Sprint 1 daily scrum._
 
 - **Tests:** `ScoreCalculator` against the [scoring rules](docs/game-design.md#33-deterministic-leaderboard-scoring) only, using equivalence classes and boundaries (0 or full time left, 0 lives, each multiplier, failed campaign = 0).
 - **Location:** `tests/unit/test_score_calculator.py` (`@pytest.mark.blackbox`)
-- **Outcome:** 24 cases, all pass (run 2026-12-03). They cover 0 and full time left, every multiplier, the countdown at and past the limit, 0, 1, and 4 lives, a won campaign's total, a failed campaign scoring 0, and negative inputs being rejected. No defect was found.
+- **Outcome:** 25 cases, all pass (run 2026-12-03). They cover 0 and full time left, every multiplier, the countdown at and past the limit, 0, 1, and 4 lives, a won campaign's total, a failed campaign scoring 0, and negative inputs being rejected. No defect was found.
 
 ### Coverage
 

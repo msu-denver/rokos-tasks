@@ -41,6 +41,38 @@ def selector(test_id: str) -> tuple[str, str]:
     return By.CSS_SELECTOR, f'[data-testid="{test_id}"]'
 
 
+def login_as(
+    browser: webdriver.Chrome,
+    live_server: str,
+    db_session: Session,
+    username: str = "Submitter",
+) -> WebDriverWait:
+    """Register a player and log in, leaving the browser on the home page.
+
+    Args:
+        browser: The Selenium driver.
+        live_server: The live server's base URL.
+        db_session: The test session, used to register the player.
+        username: The player to register and log in as.
+
+    Returns:
+        A ``WebDriverWait`` for the browser session.
+    """
+    AuthService(UserRepository(db_session)).register(
+        username, PASSWORD, PASSWORD
+    )
+    browser.get(f"{live_server}/login")
+    ready = WebDriverWait(browser, 15)
+    ready.until(
+        expected_conditions.visibility_of_element_located(
+            selector("login-username")
+        )
+    ).send_keys(username)
+    browser.find_element(*selector("login-password")).send_keys(PASSWORD)
+    browser.find_element(*selector("login-submit")).click()
+    return ready
+
+
 def start_run(
     browser: webdriver.Chrome,
     live_server: str,
@@ -60,18 +92,7 @@ def start_run(
     Returns:
         A ``WebDriverWait`` for the play page, which is now loaded.
     """
-    AuthService(UserRepository(db_session)).register(
-        username, PASSWORD, PASSWORD
-    )
-    browser.get(f"{live_server}/login")
-    ready = WebDriverWait(browser, 15)
-    ready.until(
-        expected_conditions.visibility_of_element_located(
-            selector("login-username")
-        )
-    ).send_keys(username)
-    browser.find_element(*selector("login-password")).send_keys(PASSWORD)
-    browser.find_element(*selector("login-submit")).click()
+    ready = login_as(browser, live_server, db_session, username)
     ready.until(
         expected_conditions.element_to_be_clickable(
             selector("home-start-link")

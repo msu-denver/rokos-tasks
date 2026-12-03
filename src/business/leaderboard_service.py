@@ -118,7 +118,7 @@ class LeaderboardService:
         if user_id is None or run_id is None:
             return None
         run = self._runs.get_for_user(run_id, user_id)
-        if run is None or run.status != "won":
+        if run is None or run.status != "won" or run.ended_at is None:
             return None
         return run
 

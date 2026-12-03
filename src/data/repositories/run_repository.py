@@ -182,7 +182,12 @@ class RunRepository(BaseRepository[GameRun]):
 
         Returns:
             The run's rank among the won runs counted.
+
+        Raises:
+            ValueError: If ``run.ended_at`` is None.
         """
+        if run.ended_at is None:
+            raise ValueError("run must have an ended_at timestamp")
         same_score = GameRun.score == run.score
         ahead = or_(
             GameRun.score > run.score,

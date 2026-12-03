@@ -15,10 +15,8 @@ from selenium.webdriver.support import expected_conditions
 from selenium.webdriver.support.ui import WebDriverWait
 from sqlalchemy.orm import Session
 
-from src.business.auth_service import AuthService
-from src.data.repositories.user_repository import UserRepository
 from tests.conftest import requires_host_play
-from tests.e2e.support import PASSWORD, selector, win_beginner_run
+from tests.e2e.support import login_as, selector, win_beginner_run
 from tests.leaderboard_seed import add_player, add_run
 
 
@@ -114,7 +112,9 @@ def test_leaderboard_is_empty_before_anyone_wins(
     _follow(browser, "home-leaderboard-link")
     overall = _overall(browser)
 
-    assert overall.find_element(*selector("leaderboard-empty")).is_displayed()
+    empty = overall.find_element(*selector("leaderboard-empty"))
+    assert empty.is_displayed()
+    assert empty.text == "No one has survived the Overlord yet."
     assert overall.find_elements(*selector("leaderboard-row")) == []
 
 
@@ -123,18 +123,7 @@ def test_start_screen_links_to_the_leaderboard(
     browser: webdriver.Chrome, live_server: str, db_session: Session
 ) -> None:
     """US9: a logged-in player reaches the leaderboard from Start a run."""
-    AuthService(UserRepository(db_session)).register(
-        "Starter", PASSWORD, PASSWORD
-    )
-    browser.get(f"{live_server}/login")
-    ready = WebDriverWait(browser, 10)
-    ready.until(
-        expected_conditions.visibility_of_element_located(
-            selector("login-username")
-        )
-    ).send_keys("Starter")
-    browser.find_element(*selector("login-password")).send_keys(PASSWORD)
-    browser.find_element(*selector("login-submit")).click()
+    login_as(browser, live_server, db_session, "Starter")
 
     _follow(browser, "home-start-link")
     _follow(browser, "start-leaderboard-link")
@@ -160,7 +149,9 @@ def test_winning_a_run_highlights_it_on_the_leaderboard(
     rival = add_player(db_session, "Rival")
     add_run(db_session, rival.id, seeded_beginner, score=1)
     db_session.commit()
+    before_win = datetime.now(UTC).strftime("%Y-%m-%d")
     win_beginner_run(browser, live_server, db_session, "Champion")
+    after_win = datetime.now(UTC).strftime("%Y-%m-%d")
     total = browser.find_element(*selector("game-result-total")).text
 
     _follow(browser, "game-result-leaderboard")
@@ -176,7 +167,9 @@ def test_winning_a_run_highlights_it_on_the_leaderboard(
             row for row in rows if row.get_attribute("aria-current") == "true"
         ]
         assert len(marked) == 1
-        assert _cells(marked[0]) | {"date": ""} == {
+        cells = _cells(marked[0])
+        assert cells["date"] in {before_win, after_win}
+        assert cells | {"date": ""} == {
             "rank": "1",
             "username": "Champion",
             "score": total,
@@ -247,6 +240,13 @@ def test_phone_keeps_names_on_one_line_and_scrolls_the_table(
 
     long_row, short_row = overall.find_elements(*selector("leaderboard-row"))
     assert long_row.rect["height"] == short_row.rect["height"]
+    scroll_box = overall.find_element(*selector("leaderboard-scroll"))
+    assert browser.execute_script(
+        "const el = arguments[0];"
+        "el.scrollLeft = 40;"
+        "return el.scrollWidth > el.clientWidth && el.scrollLeft > 0;",
+        scroll_box,
+    )
     assert browser.execute_script(
         "const page = document.scrollingElement;"
         "return page.scrollWidth === page.clientWidth;"
