@@ -54,6 +54,8 @@ from src.data.repositories.llm_usage_repository import LlmUsageRepository
 from src.data.repositories.run_repository import RunRepository
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "llm"
+# Longer than any recorded stage prompt.
+RECORDED_PROMPT_WORDS = 1000
 
 
 def recording(name: str) -> dict:
@@ -73,19 +75,20 @@ def generator_for(
 ) -> CampaignGenerator:
     """Return a generator replaying ``path``, validating in the runner."""
     settings = load_generation_settings()
-    if tier in (Difficulty.MEDIUM, Difficulty.HARD):
-        # These recordings predate the Stage 1 input rule.
-        guidance = settings.tiers[tier]
-        settings = replace(
-            settings,
-            tiers={
-                **settings.tiers,
-                tier: replace(
-                    guidance,
-                    first_stage_styles=(*guidance.first_stage_styles, "none"),
-                ),
-            },
-        )
+    # The recordings predate the Stage 1 input rule and the prompt word
+    # budget, so relax both for them.
+    guidance = settings.tiers[tier]
+    settings = replace(
+        settings,
+        tiers={
+            **settings.tiers,
+            tier: replace(
+                guidance,
+                first_stage_styles=(*guidance.first_stage_styles, "none"),
+                prompt_words=RECORDED_PROMPT_WORDS,
+            ),
+        },
+    )
     return CampaignGenerator(
         ReplayLlmClient(path),
         PromptBuilder(settings),

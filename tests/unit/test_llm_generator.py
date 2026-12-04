@@ -18,6 +18,7 @@ from src.business.llm.client import LlmReply, LlmReplyError, LlmRequest
 from src.business.llm.generator import (
     MAX_TITLE_CHARS,
     PROGRAM_FIELDS,
+    PROMPT_WORDS_SLACK,
     SOLVER_ATTEMPTS,
     CampaignGenerator,
     GenerationResult,
@@ -589,3 +590,23 @@ def test_generator_propagates_budget_failure(
         _generate(script, player, settings)
     assert len(script.requests) == 1
     validators.validate_structure.assert_not_called()
+
+
+def test_plan_with_a_much_too_long_prompt_is_sent_back() -> None:
+    """A stage prompt far over the tier's word budget is a plan problem."""
+    settings = load_generation_settings()
+    generator = CampaignGenerator(Mock(), Mock(), Mock(), settings)
+    budget = settings.tiers[Difficulty.BEGINNER].prompt_words
+    stage = {
+        "stage": 1,
+        "input": "lines",
+        "goal": "g",
+        "prompt": "word " * round(budget * PROMPT_WORDS_SLACK + 1),
+        "check_plan": "c",
+    }
+
+    problems = generator._stage_plan_problems(Difficulty.BEGINNER, 1, stage)
+
+    assert problems and "words; keep it under" in problems[0]
+    stage["prompt"] = "word " * budget
+    assert generator._stage_plan_problems(Difficulty.BEGINNER, 1, stage) == []

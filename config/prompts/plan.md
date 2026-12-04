@@ -4,7 +4,7 @@
     Author(s): Tyler Black -#}
 # Task: plan one campaign
 
-Topic: **{{ topic }}**. Kind of program: **{{ shape }}**. Build this kind of program around this topic and make it your own: choose the details and the rules. If the two truly can't fit together, keep the topic and pick the closest kind of program.
+Topic: **{{ topic }}**. Kind of program: **{{ shape }}**. Build this kind of program around this topic and make it your own: choose the details and the rules. The topic comes first: if the pairing would force unnatural actions or words onto the topic, keep the topic's natural actions and pick the closest kind of program that fits them.
 
 Difficulty tier: **{{ tier.label }}**. {{ tier.stages }} stages, {{ tier.minutes_per_stage }} minutes per stage, {{ tier.starting_lives }} lives.
 

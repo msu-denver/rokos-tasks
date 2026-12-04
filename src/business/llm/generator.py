@@ -29,6 +29,9 @@ from src.runner.limits import PRODUCTION_LIMITS
 PROGRAM_FIELDS = ("check_script", "reference_program", "broken_program")
 # Tries the solver gets when its reply has no usable program.
 SOLVER_ATTEMPTS = 2
+# A stage prompt may run this far over its tier's prompt_words before the
+# plan is sent back (the budget is a guide; a much longer prompt is not).
+PROMPT_WORDS_SLACK = 1.3
 # Campaign titles are stored in a 255-character column; keep them short.
 MAX_TITLE_CHARS = 80
 
@@ -197,6 +200,14 @@ class CampaignGenerator:
         fields = ("goal", "prompt", "check_plan")
         if not all(_text(stage.get(name)) for name in fields):
             return [f"Stage {number} needs a goal, a prompt, and a check plan"]
+        words = len(stage["prompt"].split())
+        limit = round(guidance.prompt_words * PROMPT_WORDS_SLACK)
+        if words > limit:
+            return [
+                f"Stage {number}'s prompt is {words} words; keep it under "
+                f"about {guidance.prompt_words} (cut, or move an idea to "
+                "another stage)"
+            ]
         return []
 
     def _stages(
