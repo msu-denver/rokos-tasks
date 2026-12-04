@@ -3,14 +3,21 @@ File: result.html
 Description: The victory or game-over screen for a finished run (US7):
     the points from each cleared stage, a win's survival bonus (US9),
     and the run's total score.
-Author(s): Tyler Black, Richard Hall
+Author(s): Tyler Black, Richard Hall, Steph Rivera
 #}
 <section class="floating-panel floating-panel--form game-result" data-testid="game-result"
          aria-labelledby="game-result-heading">
-  {# Placeholder headings until US10 gives the Overlord's lines. #}
   <h1 id="game-result-heading" data-testid="game-result-heading">
     {%- if result.status == "won" %}Victory{% else %}Game over{% endif -%}
   </h1>
+  <ol class="overlord-dialog"
+      data-testid="game-dialog"
+      role="log"
+      aria-label="Overlord dialog">
+    {% for line in overlord_lines %}
+      <li data-testid="game-dialog-line">{{ line }}</li>
+    {% endfor %}
+  </ol>
   <dl class="game-result-breakdown" data-testid="game-result-breakdown">
     {% for row in result.rows %}
       <div class="game-result-row" data-testid="game-result-row">

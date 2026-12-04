@@ -1213,6 +1213,7 @@ Wide output scrolls in the body instead of widening the window.
   overflow: hidden;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   align-items: end;
   gap: var(--space-4);
   block-size: calc(var(--grid-size) * 2.5);
@@ -1321,9 +1322,26 @@ Wide output scrolls in the body instead of widening the window.
 
 .overlord-dialog {
   align-self: start;
+  min-inline-size: 0;
+  min-block-size: 0;
   margin: 0;
-  padding: var(--space-4) 0 0;
+  padding: var(--space-4) 0;
   list-style: none;
+  color: var(--muted);
+  font-family: var(--font-body);
+  font-size: var(--text-14);
+  overflow-wrap: anywhere;
+}
+
+.overlord-stage .overlord-dialog {
+  align-self: stretch;
+  overflow-y: auto;
+  scrollbar-color: var(--muted) transparent;
+  scrollbar-width: thin;
+}
+
+.overlord-dialog li + li {
+  margin-block-start: var(--space-3);
 }
 
 /* The prompt: pinned under the Overlord, always visible */

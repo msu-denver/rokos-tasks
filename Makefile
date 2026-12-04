@@ -2,13 +2,12 @@
 # Description: One command per task, used the same way by humans, AI
 #     agents, and CI. Targets that need Docker, the database, or campaigns
 #     are added when those pieces exist (see docs/roadmap.md §5.3).
-# Author(s): Tyler Black, Richard Hall
+# Author(s): Tyler Black, Richard Hall, Steph Rivera
 
 PYTHON ?= python3
 LINT_PATHS = src tests scripts
 
-.PHONY: setup lint fmt test coverage check dev up down db runner migrate seed validate-campaigns
-
+.PHONY: setup lint fmt test coverage check dev up down db runner migrate seed validate-campaigns validate-dialogue
 ## Install pinned dependencies.
 setup:
 	$(PYTHON) -m pip install -r requirements.txt
@@ -61,8 +60,12 @@ seed: db
 validate-campaigns:
 	$(PYTHON) scripts/validate_campaigns.py
 
-## What CI runs: lint, campaign validation, and coverage.
-check: lint validate-campaigns coverage
+## Validate Overlord dialogue content.
+validate-dialogue:
+	$(PYTHON) -m scripts.validate_dialogue
+
+## What CI runs: lint, content validation, and coverage.
+check: lint validate-dialogue validate-campaigns coverage
 
 ## Flask with auto-reload on http://localhost:8001. It runs in Compose
 ## (the web-dev service), so it starts db and runner first and can reach

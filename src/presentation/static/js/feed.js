@@ -1,8 +1,8 @@
 /*
 File: feed.js
-Description: Styles exact prompt values, marks scrolled feed content, and
-    shows the next stage's prompt after a pass (US7).
-Author(s): Tyler Black
+Description: Styles exact prompt values, updates stage prompts, and
+    appends Overlord reactions to the scrolling dialogue feed.
+Author(s): Tyler Black, Steph Rivera
 */
 
 function format_message(message) {
@@ -23,7 +23,7 @@ export function init_feed(feed) {
   }, {passive: true});
 }
 
-// A new stage starts a new feed, the same as loading the page fresh.
+// A new stage replaces the pinned prompt.
 export function show_prompt(feed, text) {
   const prompt = document.createElement("p");
   prompt.dataset.testid = "game-prompt";
@@ -32,4 +32,16 @@ export function show_prompt(feed, text) {
   feed.replaceChildren(prompt);
   feed.scrollTop = 0;
   feed.classList.remove("game-feed--scrolled");
+}
+
+// Reactions are separate from the pinned stage prompt.
+export function append_dialogue(dialog, line) {
+  if (typeof line !== "string" || !line.trim()) return;
+
+  const message = document.createElement("li");
+  message.dataset.testid = "game-dialog-line";
+  message.textContent = line;
+
+  dialog.appendChild(message);
+  dialog.scrollTop = dialog.scrollHeight;
 }

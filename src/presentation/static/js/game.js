@@ -1,14 +1,18 @@
 /*
 File: game.js
 Description: Initializes browser gameplay, local Python execution,
-    and stage progression after graded submissions.
+    Overlord dialogue, and stage progression after graded submissions.
 Author(s): Tyler Black, Richard Hall, Steph Rivera, Cameron Greeson
 */
 
 import {read_stage_data} from "./api.js";
 import {init_console} from "./console.js";
 import {init_editor} from "./editor.js";
-import {init_feed, show_prompt} from "./feed.js";
+import {
+  append_dialogue,
+  init_feed,
+  show_prompt,
+} from "./feed.js";
 import {show_lives, show_stage} from "./hud.js";
 import {init_run} from "./run_ui.js";
 import {init_submit} from "./submit.js";
@@ -19,7 +23,10 @@ const by_test_id = (test_id) =>
 
 const stage_data = read_stage_data();
 const feed = document.querySelector(".game-feed");
+const dialog = by_test_id("game-dialog");
+
 init_feed(feed);
+dialog.scrollTop = dialog.scrollHeight;
 
 const editor_element = document.querySelector(".game-editor");
 const editor = init_editor(editor_element, stage_data.checkpoint);
@@ -32,9 +39,18 @@ const {set_submitting, set_input_style, stop_program} = init_run(
   stage_data.input_style,
 );
 
-function apply_run({run, stage, checkpoint, deadline}) {
+function apply_run({
+  run,
+  stage,
+  checkpoint,
+  deadline,
+  overlord_line,
+  stage_start_line,
+}) {
+  append_dialogue(dialog, overlord_line);
+
   if (run.status !== "in_progress") {
-    // The server draws the victory or game-over screen for a finished run.
+    // Terminal dialogue is preserved by the server across the reload.
     timer.stop();
     editor.finish();
     window.location.reload();
@@ -50,7 +66,9 @@ function apply_run({run, stage, checkpoint, deadline}) {
     show_prompt(feed, stage.prompt);
     editor.open_stage(stage.number, checkpoint);
     set_input_style(stage.input_style);
+    append_dialogue(dialog, stage_start_line);
   }
+
   timer.start(deadline);
 }
 

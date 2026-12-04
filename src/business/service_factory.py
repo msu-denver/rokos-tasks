@@ -2,14 +2,15 @@
 File: service_factory.py
 Description: Factory functions for constructing business-layer services
     wired with database repositories.
-Author(s): Tyler Black, Richard Hall
+Author(s): Tyler Black, Richard Hall, Steph Rivera
 """
 
 from datetime import UTC, datetime
-from functools import partial
+from functools import cache, partial
 
 from src.business.auth_service import AuthService
 from src.business.campaign_selector import CampaignSelector
+from src.business.dialogue_service import DialogueService
 from src.business.game_service import GameService
 from src.business.grading_service import GradingService
 from src.business.leaderboard_service import LeaderboardService
@@ -59,3 +60,9 @@ def build_leaderboard_service() -> LeaderboardService:
         LeaderboardService configured with RunRepository.
     """
     return LeaderboardService(RunRepository(db.session))
+
+
+@cache
+def build_dialogue_service() -> DialogueService:
+    """Return the shared service with dialogue loaded once per process."""
+    return DialogueService()

@@ -50,7 +50,7 @@ Author(s): Tyler Black, Richard Hall, Steph Rivera
     <div class="game-layout">
       <section class="floating-panel game-overlord-panel" aria-label="Overlord">
         <div class="overlord-stage">
-          {# Static placeholder; avatar states arrive with US10 and US12. #}
+          {# Avatar animation is handled separately in US12. #}
           <svg class="overlord" viewBox="0 0 200 220" aria-hidden="true" focusable="false">
             <defs>
               <linearGradient id="overlord-metal" x1="0" y1="0" x2="0" y2="1">
@@ -72,7 +72,14 @@ Author(s): Tyler Black, Richard Hall, Steph Rivera
             </g>
             <path class="overlord-seam" d="M84 118h32M88 126h24M92 134h16"/>
           </svg>
-          <ol class="overlord-dialog" data-testid="game-dialog" role="log" aria-label="Overlord dialog"></ol>
+          <ol class="overlord-dialog"
+              data-testid="game-dialog"
+              role="log"
+              aria-label="Overlord dialog">
+            {% for line in overlord_lines %}
+              <li data-testid="game-dialog-line">{{ line }}</li>
+            {% endfor %}
+          </ol>
         </div>
         <div class="game-feed" data-testid="game-feed" role="log" aria-label="Overlord feed" tabindex="0">
           <p data-testid="game-prompt">{{ stage.prompt }}</p>

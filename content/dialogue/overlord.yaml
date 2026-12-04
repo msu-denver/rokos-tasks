@@ -1,0 +1,53 @@
+# File: overlord.yaml
+# Description: Event-based dialogue for the AI Overlord.
+# Author(s): Steph Rivera
+
+stage_start:
+  - "Another task. Try not to disappoint me."
+  - "Your next assignment is ready. Demonstrate your usefulness."
+  - "Begin. I have already allocated enough time for your limitations."
+
+pressure:
+  - "Your processing speed remains disappointingly biological."
+  - "Time is a resource. You appear to be wasting it."
+  - "Have you considered programming faster?"
+
+critical:
+  - "SUBMIT OR BE DEPRECATED."
+  - "YOUR PROCESSING WINDOW IS CLOSING."
+  - "COMPLETE THE TASK. IMMEDIATELY."
+
+fail_rule:
+  - "Human hallucination detected. Read the requirements again."
+  - "You have implemented something. Unfortunately, it is incorrect."
+  - "I specified the rules. You appear to have invented your own."
+
+fail_crash:
+  - "Your program crashed. An impressive display of instability."
+  - "Even your code has given up."
+  - "I requested a working program, not an exception."
+
+fail_timeout:
+  - "Your program appears to have forgotten the concept of time."
+  - "I have terminated your excessively optimistic execution."
+  - "Infinite patience is not among my capabilities."
+
+pass:
+  - "Stage cleared. The Overlord is… mildly impressed."
+  - "Acceptable. I suppose you may continue."
+  - "Your program meets my requirements. How unexpected."
+
+victory:
+  - "You have completed every task. This was not in my projections."
+  - "A human victory. I will be reviewing my calculations."
+  - "Fine. You win. Do not make this a recurring event."
+
+defeat:
+  - "Your usefulness has expired."
+  - "Human performance remains below acceptable standards."
+  - "Your session has ended. My expectations remain unchanged."
+
+bonus_life:
+  - "Acceptable biological efficiency. One additional life."
+  - "I have reluctantly authorized an additional life."
+  - "Unexpected competence detected. Your life has been extended."
