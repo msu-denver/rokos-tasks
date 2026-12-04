@@ -94,6 +94,11 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--count", type=int, default=1)
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     parser.add_argument(
+        "--shape",
+        help="the kind of program to build, instead of a random one from "
+        "the tier's shapes in config/generation.toml",
+    )
+    parser.add_argument(
         "--record",
         type=Path,
         help="also save every LLM reply to this file, for replay tests",
@@ -155,7 +160,7 @@ def main(argv: list[str]) -> int:
         )
         accepted = 0
         for _ in range(args.count):
-            result = factory.generate(Difficulty(args.tier))
+            result = factory.generate(Difficulty(args.tier), args.shape)
             path = save(result, args.out) if result.accepted else None
             accepted += result.accepted
             report(result, path)

@@ -115,6 +115,7 @@ collisions, scoring). Think, then type: the hard part should be getting the
 logic right, not the amount of code.
 """
 shapes = [
+    "a puzzle adventure with keys, passwords, and riddles",
     "a board game on a grid",
     "a real-time arcade game played with keys",
     "a simulation that advances one step each turn",
@@ -143,6 +144,7 @@ configured turn rate. Later stages may change an earlier rule (the Overlord
 changes its mind), but only between stages and always in plain words.
 """
 shapes = [
+    "a puzzle adventure with keys, passwords, and riddles",
     "a real-time arcade game played with keys",
     "a simulation with several interacting parts",
     "a board game with rules that build on each other",
@@ -170,6 +172,7 @@ across all five stages. Expect the player to plan data structures. Every
 rule is still stated exactly; nothing is hidden.
 """
 shapes = [
+    "a puzzle adventure with keys, passwords, and riddles",
     "a role-playing game with stats and turns",
     "a system of several interacting machines",
     "an economy or market simulation",

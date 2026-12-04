@@ -80,7 +80,8 @@ generate-campaigns:
 generate-local:
 	LLM_MODE=command $(PYTHON) scripts/generate_campaigns.py \
 		--tier $(TIER) --count $(or $(COUNT),1) \
-		$(if $(OUT),--out $(OUT)) $(if $(RECORD),--record $(RECORD))
+		$(if $(OUT),--out $(OUT)) $(if $(RECORD),--record $(RECORD)) \
+		$(if $(SHAPE),--shape "$(SHAPE)")
 
 ## One command to play a freshly generated campaign (HUMANS ONLY: spends
 ## Azure credit). Starts db and runner, updates the database, reads the

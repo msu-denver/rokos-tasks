@@ -160,3 +160,23 @@ def test_refill_propagates_budget_failure(
     pool.count_fresh_validated.assert_called_once_with(TIER.value)
     factory.generate.assert_called_once_with(TIER)
     save.assert_not_called()
+
+
+def test_factory_uses_a_given_shape() -> None:
+    """A shape passed in replaces the random pick (for tuning runs)."""
+    generator = Mock()
+    generator.generate.return_value = GenerationResult(TIER, TOPIC)
+    pool = Mock()
+    pool.recent_slugs.return_value = []
+    picker = Mock(spec=TopicPicker)
+    picker.pick.return_value = TOPIC
+    factory = CampaignFactory(
+        generator, pool, picker, load_generation_settings()
+    )
+
+    factory.generate(TIER, "a puzzle adventure")
+
+    picker.pick_shape.assert_not_called()
+    generator.generate.assert_called_once_with(
+        TIER, TOPIC, "a puzzle adventure"
+    )

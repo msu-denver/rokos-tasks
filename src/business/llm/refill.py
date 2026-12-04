@@ -58,11 +58,14 @@ class CampaignFactory:
         self._picker = picker
         self._settings = settings
 
-    def generate(self, tier: Difficulty) -> GenerationResult:
+    def generate(
+        self, tier: Difficulty, shape: str | None = None
+    ) -> GenerationResult:
         """Generate one campaign for ``tier`` on a randomly picked topic.
 
         Args:
             tier: The difficulty tier.
+            shape: A kind of program to use instead of a random one.
 
         Returns:
             The generation result.
@@ -72,7 +75,7 @@ class CampaignFactory:
         )
         guidance = self._settings.tiers[tier]
         topic = self._picker.pick(guidance.topics, recent)
-        shape = self._picker.pick_shape(guidance.shapes)
+        shape = shape or self._picker.pick_shape(guidance.shapes)
         result = self._generator.generate(tier, topic, shape)
         if result.accepted:
             logger.info("accepted %s campaign on %r", tier.value, topic)

@@ -25,5 +25,5 @@ Talking to the player:
 - **No hints about how to write the code,** and no helper text.
 - **Never restate the game's general rules** (that it's a complete program, the Python version, the 64-character line limit).
 - **Say "rows and columns count from 0"** whenever positions matter.
-- **Never repeat an earlier stage's rules,** not even as a summary. A later stage lists only what is new, then says "Everything else works as before." If a new rule changes an earlier screen, quote that screen's exact text instead of referring to it vaguely.
+- **Never repeat an earlier stage's rules,** not even as a summary, and don't announce that they still hold ("everything else works as before" and the like). Players know each stage builds on the last. Mention an earlier rule only when this stage changes it, quoting the exact screen text it changes.
 - **Keep it under about {{ gen.prompt_words }} words.**
