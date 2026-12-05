@@ -26,7 +26,9 @@ jobs:
     name: check
     if: github.event_name == 'push' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Every committed generated campaign is validated in the runner (US11),
+    # several minutes on top of the Selenium suite.
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:17

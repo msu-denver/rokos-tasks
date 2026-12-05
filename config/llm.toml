@@ -1,0 +1,157 @@
+# File: llm.toml
+# Description: Which model does which job, what each model costs, the
+#     spending caps, and the command used for free local dry runs.
+# Author(s): Tyler Black
+#
+# Secrets never go here. The endpoint and key come only from the shell that
+# runs a live command (AZURE_OPENAI_ENDPOINT, AZURE_OPENAI_API_KEY); see
+# config/README.md.
+
+[budget]
+# Hard caps, enforced before every live call from the ledger in the
+# database. Azure for Students disables the whole subscription at $100, and
+# our cost is an estimate, so the total leaves a margin.
+# LLM_TOTAL_BUDGET_USD and LLM_DAILY_BUDGET_USD in the environment override
+# these for one run.
+total_usd = 85.0
+daily_usd = 10.0
+
+[live]
+# Seconds to wait for one Azure reply before giving up (no automatic
+# retries: a failed call is reported, never repeated in a loop). A late
+# stage's build call can reason for several minutes, so leave room.
+timeout_seconds = 600
+
+# One section per job. "deployment" is the Azure deployment name you created
+# in the portal; "model" is the model behind it (used to look up its price).
+# "reasoning_effort" is minimal, low, medium, or high (higher costs more
+# output tokens). "max_output_tokens" caps one reply, reasoning included.
+
+[roles.plan]      # the campaign outline and every stage's prompt
+deployment = "rokos-terra"
+model = "gpt-5.6-terra"
+reasoning_effort = "medium"
+max_output_tokens = 16000
+
+[roles.build]     # one stage's check script, reference, and broken program
+deployment = "rokos-terra"
+model = "gpt-5.6-terra"
+reasoning_effort = "medium"
+max_output_tokens = 32000
+
+[roles.solver]    # an independent program from the player-visible prompt
+deployment = "rokos-terra"
+model = "gpt-5.6-terra"
+reasoning_effort = "medium"
+max_output_tokens = 16000
+
+[roles.smoke]     # `make llm-smoke`: one tiny call to prove the setup works
+deployment = "rokos-cheap"
+model = "gpt-5.4-nano"
+reasoning_effort = "minimal"
+max_output_tokens = 200
+
+# USD per 1M tokens, Azure Global Standard, North Central US, from the
+# Azure retail price API on 2026-12-02. Output includes reasoning tokens.
+# A model with no price here is refused in live mode.
+# gpt-5.6-terra also bills prompt-cache writes ($2.50 per 1M); input is
+# priced at that rate so the ledger never under-estimates.
+[prices."gpt-5.6-terra"]
+input = 2.5
+cached_input = 0.2
+output = 12.0
+
+[prices."gpt-5.5"]
+input = 5.0
+cached_input = 0.5
+output = 30.0
+
+[prices."gpt-5.4"]
+input = 2.5
+cached_input = 0.25
+output = 15.0
+
+[prices."gpt-5.3-codex"]
+input = 1.75
+cached_input = 0.175
+output = 14.0
+
+[prices."gpt-5.4-mini"]
+input = 0.75
+cached_input = 0.075
+output = 4.5
+
+[prices."gpt-5.4-nano"]
+input = 0.2
+cached_input = 0.02
+output = 1.25
+
+[prices."gpt-5-mini"]
+input = 0.25
+cached_input = 0.025
+output = 2.0
+
+# LLM_MODE=command (`make generate-local`, `make stock-local`): free
+# generation on an AI subscription you already have, instead of Azure. No
+# ledger, no Azure credit. Pick the tool with BACKEND=codex|claude|gemini on
+# the make command (or LLM_BACKEND in the environment); "backend" below is
+# the default. See HOW_TO_CONFIG.md section 7.
+#
+# Each call runs the backend's argv once, from an empty temporary folder,
+# with the prompt on stdin. Placeholders in argv:
+#   {model}, {effort}  the calling job's model and effort: from the
+#                      backend's [command.backends.<name>.roles] table, or
+#                      from [roles] above when the backend has none (Codex
+#                      offers the same model as Azure, so a dry run predicts
+#                      live mode)
+#   {schema}           a file holding the reply's JSON Schema
+#   {schema_json}      the same JSON Schema, inline
+#   {output}           a file the reply is read from (else stdout is read)
+#   {prompt}           a file holding the prompt, for tools that can't read
+#                      stdin
+# "reply_fields": when the tool wraps its answer in JSON, the fields to take
+# the reply from, in order. LLM_COMMAND in the environment (a shell-style
+# string) replaces the whole command for one run.
+[command]
+backend = "codex"
+timeout_seconds = 900
+
+# OpenAI Codex CLI on a ChatGPT plan: https://developers.openai.com/codex/cli
+[command.backends.codex]
+argv = [
+    "codex", "exec", "--skip-git-repo-check", "--ephemeral",
+    "--sandbox", "read-only", "--model", "{model}",
+    "-c", "model_reasoning_effort={effort}",
+    "--output-schema", "{schema}", "--output-last-message", "{output}", "-",
+]
+
+# Claude Code on a Claude plan: https://code.claude.com/docs
+# No tools, no saved session; the reply is checked against the schema.
+[command.backends.claude]
+argv = [
+    "claude", "-p", "--model", "{model}", "--effort", "{effort}",
+    "--tools", "", "--no-session-persistence",
+    "--output-format", "json", "--json-schema", "{schema_json}",
+]
+reply_fields = ["structured_output", "result"]
+
+[command.backends.claude.roles]
+plan = { model = "opus", effort = "medium" }
+build = { model = "opus", effort = "medium" }
+solver = { model = "sonnet", effort = "medium" }
+
+# Gemini through the Antigravity CLI (`agy`) on a Google plan. agy doesn't
+# read stdin, so it reads the prompt from {prompt}. `agy models` lists the
+# model names your plan offers.
+[command.backends.gemini]
+argv = [
+    "agy", "--model", "{model}", "--json-schema", "{schema_json}",
+    "--output-format", "json", "--print-timeout", "0s",
+    "-p", "Read the file {prompt}. It is your whole task. Answer with the JSON object it asks for, and change no files.",
+]
+reply_fields = ["structured_output", "response"]
+
+[command.backends.gemini.roles]
+plan = { model = "gemini-4-hydrogen-high", effort = "high" }
+build = { model = "gemini-4-hydrogen-high", effort = "high" }
+solver = { model = "gemini-4-hydrogen-medium", effort = "medium" }

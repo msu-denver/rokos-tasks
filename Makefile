@@ -7,7 +7,9 @@
 PYTHON ?= python3
 LINT_PATHS = src tests scripts
 
-.PHONY: setup lint fmt test coverage check dev up down db runner migrate seed validate-campaigns
+.PHONY: setup lint fmt test coverage check dev up down db runner migrate seed validate-campaigns \
+	generate-campaigns generate-local stock-local generate-campaigns-and-play \
+	llm-smoke llm-spend refill
 
 ## Install pinned dependencies.
 setup:
@@ -53,13 +55,78 @@ coverage: db runner
 	-$(PYTHON) -m coverage html
 	$(PYTHON) -m coverage report
 
-## Seed validated campaigns into the database.
-seed: db
+## Seed validated campaigns into the database. Generated campaigns play in
+## the runner, so it starts too.
+seed: db runner
 	$(PYTHON) scripts/seed.py
 
-## Validate all seed campaign JSON files.
-validate-campaigns:
+## Validate every committed campaign file (seeds and generated).
+## Generated campaigns play in the runner, so it starts first.
+validate-campaigns: runner
 	$(PYTHON) scripts/validate_campaigns.py
+
+## ---- LLM (US11). Settings: config/llm.toml and config/README.md. ----
+## Generate campaigns with Azure. HUMANS ONLY: spends real credit, and
+## needs CONFIRM_LIVE, AZURE_OPENAI_ENDPOINT, and AZURE_OPENAI_API_KEY in
+## your shell. Needs `make runner db`. Writes to content/campaigns/generated/.
+## Example: make generate-campaigns TIER=hard COUNT=1
+generate-campaigns:
+	LLM_MODE=live $(PYTHON) scripts/generate_campaigns.py \
+		--tier $(TIER) --count $(or $(COUNT),1) \
+		$(if $(RECORD),--record "$(RECORD)")
+
+## The same pipeline free, on an AI tool you already have: BACKEND=codex
+## (the default), claude, or gemini (config/llm.toml [command]). Needs
+## `make runner`. No Azure, no ledger.
+## Example: make generate-local TIER=medium BACKEND=claude OUT=/tmp/campaigns
+generate-local: runner
+	$(PYTHON) scripts/generate_campaigns.py --local \
+		--tier $(TIER) --count $(or $(COUNT),1) \
+		$(if $(BACKEND),--backend $(BACKEND)) \
+		$(if $(OUT),--out "$(OUT)") $(if $(RECORD),--record "$(RECORD)") \
+		$(if $(SHAPE),--shape "$(SHAPE)")
+
+## Top every tier (or TIER) up to its stock of committed generated
+## campaigns ([pool] fresh_per_tier), free on a local AI tool. Review and
+## commit what it writes to content/campaigns/generated/.
+## Example: make stock-local BACKEND=gemini
+stock-local: runner
+	$(PYTHON) scripts/generate_campaigns.py --local --fill \
+		--tier $(or $(TIER),all) $(if $(BACKEND),--backend $(BACKEND))
+
+## One command to play a freshly generated campaign (HUMANS ONLY: spends
+## Azure credit). Starts db and runner, updates the database, reads the
+## endpoint and key from Azure (`az login` first; the key never touches a
+## file), generates one campaign for TIER, then starts the game on
+## http://localhost:8000. Example: make generate-campaigns-and-play TIER=easy
+AZURE_GROUP ?= rokos-tasks-rg
+AZURE_RESOURCE ?= rokos-tasks-openai-533e46
+generate-campaigns-and-play: db runner
+	$(PYTHON) -m alembic upgrade head
+	AZURE_OPENAI_ENDPOINT="$$(az cognitiveservices account show \
+		-g $(AZURE_GROUP) -n $(AZURE_RESOURCE) \
+		--query properties.endpoint -o tsv 2>/dev/null)" \
+	AZURE_OPENAI_API_KEY="$$(az cognitiveservices account keys list \
+		-g $(AZURE_GROUP) -n $(AZURE_RESOURCE) \
+		--query key1 -o tsv 2>/dev/null)" \
+	CONFIRM_LIVE=yes LLM_MODE=live $(PYTHON) scripts/generate_campaigns.py \
+		--tier $(or $(TIER),easy) --count $(or $(COUNT),1)
+	docker compose up --build web
+
+## One tiny live call that proves the Azure setup works (HUMANS ONLY).
+llm-smoke:
+	LLM_MODE=live $(PYTHON) scripts/llm_tools.py smoke
+
+## Print LLM spend per model and job, and what's left under the caps.
+llm-spend:
+	$(PYTHON) scripts/llm_tools.py spend
+
+## Run the background pool refill job in the foreground (HUMANS ONLY:
+## live mode). Pass the same three variables as generate-campaigns
+## through your shell. `make up` also starts it; it only generates when
+## LLM_MODE is live.
+refill:
+	LLM_MODE=live docker compose up --build refill
 
 ## What CI runs: lint, campaign validation, and coverage.
 check: lint validate-campaigns coverage

@@ -1,0 +1,22 @@
+{
+  "title": "Museum 8-Ball Dial",
+  "difficulty": "beginner",
+  "stages": [
+    {
+      "stage": 1,
+      "prompt": "Humans trusted a billiard ball more than evidence.\nBuild a Magic 8-Ball: a black fortune-telling ball; later it will reveal selected answer faces. My museum ball keeps its face number and shows a tiny portrait.\n- Start with face number \"8\".\n- Print exactly five rows: \"  ###\", \" #####\", \"## 8 ##\", \" #####\", \"  ###\".\n- End after the portrait.",
+      "input": "none",
+      "check_script": "def check(game):\n    rows = game.screen().rows\n    expected = [\"  ###\", \" #####\", \"## 8 ##\", \" #####\", \"  ###\"]\n    game.check(rows == expected, \"Print exactly the five-row Magic 8-Ball portrait with face number 8.\")\n    game.check(game.finished, \"Print the portrait, then end. This stage reads no input.\")\n",
+      "reference_program": "print(\"  ###\")\nprint(\" #####\")\nprint(\"## 8 ##\")\nprint(\" #####\")\nprint(\"  ###\")\n",
+      "broken_program": "print(\"  ###\")\nprint(\" #####\")\nprint(\"## 8 ##\")\nprint(\" #####\")\nprint(\" ###\")\n"
+    },
+    {
+      "stage": 2,
+      "prompt": "At last, numbers are less gullible than humans.\nAdd a dial to this Magic 8-Ball, a toy that gives printed answers.\nKeep one face; I see its ball before and after each turn.\n- Five rows, in order, are \"  ###\", \" #####\", \"## face ##\", \" #####\", \"  ###\".\n- It starts with face \"8\".\n- \"1\", \"2\", and \"3\" set the face to \"YES\", \"NO\", and \"MAYBE\".\n- Other lines keep its face.\n- After I type, redraw the ball.",
+      "input": "lines",
+      "check_script": "PORTRAIT = [\"  ###\", \" #####\", None, \" #####\", \"  ###\"]\n\n\ndef read(game, screen, face, rule):\n    expected = PORTRAIT[:]\n    expected[2] = \"## \" + face + \" ##\"\n    game.check(screen.rows == expected, rule)\n\n\ndef check(game):\n    read(\n        game,\n        game.screen(),\n        \"8\",\n        \"The ball must start as a five-row portrait with face 8.\",\n    )\n    read(\n        game,\n        game.send(\"1\"),\n        \"YES\",\n        \"Dial line 1 must redraw the five-row ball with face YES.\",\n    )\n    read(\n        game,\n        game.send(\"2\"),\n        \"NO\",\n        \"Dial line 2 must redraw the five-row ball with face NO.\",\n    )\n    read(\n        game,\n        game.send(\"3\"),\n        \"MAYBE\",\n        \"Dial line 3 must redraw the five-row ball with face MAYBE.\",\n    )\n    read(\n        game,\n        game.send(\"museum\"),\n        \"MAYBE\",\n        \"Other dial lines must keep the current face and redraw the ball.\",\n    )\n    game.check(\n        not game.finished,\n        \"The museum dial must stay ready for another line after each turn.\",\n    )\n",
+      "reference_program": "face = \"8\"\n\nwhile True:\n    print(\"  ###\")\n    print(\" #####\")\n    print(\"## \" + face + \" ##\")\n    print(\" #####\")\n    print(\"  ###\")\n\n    dial = input()\n    if dial == \"1\":\n        face = \"YES\"\n    elif dial == \"2\":\n        face = \"NO\"\n    elif dial == \"3\":\n        face = \"MAYBE\"\n",
+      "broken_program": "face = \"8\"\n\nwhile True:\n    print(\"  ###\")\n    print(\" #####\")\n    print(\"## \" + face + \" ##\")\n    print(\" #####\")\n    print(\"  ###\")\n\n    dial = input()\n    if dial == \"1\":\n        face = \"YES\"\n    elif dial == \"2\":\n        face = \"NO\"\n    elif dial == \"3\":\n        face = \"NO\"\n"
+    }
+  ]
+}

@@ -80,7 +80,13 @@ function finish_output(parts, message, error, timeout) {
   show_message(parts.timeout, timeout);
 }
 
-export function init_run(root, get_code, show_console, initial_input_style) {
+export function init_run(
+  root,
+  get_code,
+  show_console,
+  initial_input_style,
+  keys_turns_per_second,
+) {
   const parts = get_parts(root);
   let state = "idle";
   let submitting = false;
@@ -110,6 +116,7 @@ export function init_run(root, get_code, show_console, initial_input_style) {
   }
 
   const player = create_player({
+    tick_interval_ms: 1000 / keys_turns_per_second,
     on_state(value) {
       state = value;
       update_controls();

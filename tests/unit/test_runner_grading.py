@@ -10,6 +10,7 @@ Author(s): Richard Hall, Tyler Black
 
 import json
 import sys
+import time
 from pathlib import Path
 from textwrap import dedent
 
@@ -22,7 +23,7 @@ from src.runner.grading import (
     parse_check_request,
     screen_reply,
 )
-from src.runner.limits import SandboxLimits
+from src.runner.limits import PRODUCTION_LIMITS, SandboxLimits
 from src.runner.slots import Slot
 
 POSIX_ONLY = pytest.mark.skipif(
@@ -96,7 +97,9 @@ def grade(
 
 @POSIX_ONLY
 def test_program_that_follows_the_rules_passes(slots):
-    assert grade(slots, BALL_PROGRAM) == {
+    verdict = grade(slots, BALL_PROGRAM)
+    elapsed = verdict.pop("elapsed_seconds")
+    assert verdict == {
         "verdict": "pass",
         "reason": None,
         "rule": None,
@@ -105,6 +108,21 @@ def test_program_that_follows_the_rules_passes(slots):
         "last_screen": "....\n.O..",
         "traceback": "",
     }
+    assert 0 < elapsed < PRODUCTION_LIMITS.run_seconds
+
+
+@POSIX_ONLY
+def test_elapsed_time_is_only_the_programs_running(slots):
+    """The verdict times the two programs, not the setup around them.
+
+    The runner acquires its slots before grading, and reaping happens
+    after the clock stops, so the reported time is less than the whole
+    grade call.
+    """
+    started = time.monotonic()
+    verdict = grade(slots, BALL_PROGRAM)
+    whole_call = time.monotonic() - started
+    assert 0 < verdict["elapsed_seconds"] < whole_call
 
 
 @POSIX_ONLY
