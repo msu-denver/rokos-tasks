@@ -847,3 +847,43 @@ def test_blocked_python_download_names_the_cdn(
     assert "unexpected error" not in message
     assert _text(browser, "game-run") == "Python unavailable"
     assert browser.find_element(*selector("game-submit")).is_enabled()
+
+
+@pytest.mark.e2e
+def test_failed_python_start_names_the_cdn(
+    browser: webdriver.Chrome,
+    live_server: str,
+    db_session: Session,
+    seeded_beginner: int,
+    app: Flask,
+) -> None:
+    """US5: Pyodide's module loads but its own downloads fail.
+
+    Purpose: the WebAssembly and standard library come after the module,
+    so a blocker can stop them alone; that is retried and explained too.
+    Expected: the load error names cdn.jsdelivr.net; Submit is enabled.
+    """
+    worker = WORKER_SOURCE.read_text().replace(
+        "loadPyodide({indexURL: PYODIDE_BASE})",
+        'loadPyodide({indexURL: "http://127.0.0.1:9/pyodide/"})',
+    )
+    assert "127.0.0.1:9" in worker
+
+    @app.before_request
+    def unreachable_files() -> Response | None:
+        """Serve a worker whose Pyodide files can't be downloaded."""
+        if request.path == "/static/js/pyodide_worker.js":
+            return Response(worker, mimetype="text/javascript")
+        return None
+
+    start_run(browser, live_server, db_session, "beginner")
+
+    WebDriverWait(browser, 60).until(
+        expected_conditions.visibility_of_element_located(
+            selector("game-run-load-error")
+        )
+    )
+
+    assert "cdn.jsdelivr.net" in _text(browser, "game-run-load-error")
+    assert _text(browser, "game-run") == "Python unavailable"
+    assert browser.find_element(*selector("game-submit")).is_enabled()

@@ -36,14 +36,17 @@ function wait(ms) {
 }
 
 
-async function import_pyodide() {
+async function load_pyodide() {
   // A static import that fails kills the worker with no message at all, so
   // the download is a dynamic import that can be caught and retried. The
+  // module can load and its own downloads (the WebAssembly and standard
+  // library) still fail, so starting Python is inside the retry too. The
   // query string keeps a failed attempt from being reused from cache.
   for (let attempt = 1; ; attempt++) {
     try {
       const url = `${PYODIDE_BASE}pyodide.mjs?attempt=${attempt}`;
-      return (await import(url)).loadPyodide;
+      const {loadPyodide} = await import(url);
+      return await loadPyodide({indexURL: PYODIDE_BASE});
     } catch (error) {
       if (attempt >= LOAD_ATTEMPTS) throw new Error(DOWNLOAD_ERROR);
       await wait(LOAD_RETRY_MS * attempt);
@@ -54,8 +57,7 @@ async function import_pyodide() {
 
 async function init_python() {
   try {
-    const loadPyodide = await import_pyodide();
-    pyodide = await loadPyodide({indexURL: PYODIDE_BASE});
+    pyodide = await load_pyodide();
 
     self.postMessage({
       type: "ready",

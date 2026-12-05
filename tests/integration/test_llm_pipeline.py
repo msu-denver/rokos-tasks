@@ -49,6 +49,7 @@ from src.business.llm.settings import (
 )
 from src.business.llm.topics import TopicPicker
 from src.business.runner_client import RunnerClient
+from src.business.runner_transport import ComposeExecRunnerTransport
 from src.data.repositories.campaign_repository import CampaignRepository
 from src.data.repositories.llm_usage_repository import LlmUsageRepository
 from src.data.repositories.run_repository import RunRepository
@@ -70,8 +71,22 @@ def write_recording(tmp_path: Path, exchanges: list[dict]) -> Path:
     return path
 
 
+@pytest.fixture(scope="module")
+def sandbox_player() -> RunnerCheckPlayer:
+    """Play LLM-written programs in the real runner container (AC6).
+
+    Never the host-mode runner: recorded LLM programs only ever run in
+    the sandbox, even in tests (`make test` starts the runner).
+    """
+    return RunnerCheckPlayer(
+        RunnerClient(transport=ComposeExecRunnerTransport())
+    )
+
+
 def generator_for(
-    path: Path, runner_url: str, tier: Difficulty = Difficulty.BEGINNER
+    path: Path,
+    player: RunnerCheckPlayer,
+    tier: Difficulty = Difficulty.BEGINNER,
 ) -> CampaignGenerator:
     """Return a generator replaying ``path``, validating in the runner."""
     settings = load_generation_settings()
@@ -92,7 +107,7 @@ def generator_for(
     return CampaignGenerator(
         ReplayLlmClient(path),
         PromptBuilder(settings),
-        RunnerCheckPlayer(RunnerClient(runner_url)),
+        player,
         settings,
     )
 
@@ -144,7 +159,7 @@ class FixedPool:
 
 @pytest.mark.parametrize("tier", ["beginner", "medium", "hard"])
 def test_recorded_campaign_is_validated_in_the_runner(
-    tier: str, local_runner: str
+    tier: str, sandbox_player: RunnerCheckPlayer
 ) -> None:
     """AC2: a good recorded campaign passes every check, solver included.
 
@@ -155,7 +170,7 @@ def test_recorded_campaign_is_validated_in_the_runner(
     """
     difficulty = Difficulty(tier)
     generator = generator_for(
-        FIXTURES / f"{tier}_accepted.json", local_runner, difficulty
+        FIXTURES / f"{tier}_accepted.json", sandbox_player, difficulty
     )
 
     result = generator.generate(difficulty, "Any Topic")
@@ -169,7 +184,7 @@ def test_recorded_campaign_is_validated_in_the_runner(
 
 
 def test_stage_that_fails_twice_rejects_the_campaign(
-    tmp_path: Path, local_runner: str
+    tmp_path: Path, sandbox_player: RunnerCheckPlayer
 ) -> None:
     """AC2: a broken program the check passes rejects the campaign.
 
@@ -177,7 +192,7 @@ def test_stage_that_fails_twice_rejects_the_campaign(
     Expected: rejected, naming Stage 2 and the broken program.
     """
     path = write_recording(tmp_path, rejected_recording())
-    generator = generator_for(path, local_runner)
+    generator = generator_for(path, sandbox_player)
 
     result = generator.generate(Difficulty.BEGINNER, "Etch-a-Sketch")
 
@@ -188,7 +203,7 @@ def test_stage_that_fails_twice_rejects_the_campaign(
 
 def test_refill_adds_accepted_and_logs_rejected(
     tmp_path: Path,
-    local_runner: str,
+    sandbox_player: RunnerCheckPlayer,
     db_session: Session,
     caplog: pytest.LogCaptureFixture,
     monkeypatch: pytest.MonkeyPatch,
@@ -207,7 +222,7 @@ def test_refill_adds_accepted_and_logs_rejected(
     settings = replace(load_generation_settings(), fresh_per_tier=1)
     pool = FixedPool(repo, Difficulty.BEGINNER)
     factory = CampaignFactory(
-        generator_for(write_recording(tmp_path, exchanges), local_runner),
+        generator_for(write_recording(tmp_path, exchanges), sandbox_player),
         pool,
         TopicPicker(),
         settings,
@@ -399,7 +414,7 @@ def campaign_from_recording(name: str) -> dict:
 
 
 def test_committed_generated_file_loads_through_the_runner(
-    tmp_path: Path, db_session: Session, local_runner: str
+    tmp_path: Path, db_session: Session, sandbox_player: RunnerCheckPlayer
 ) -> None:
     """AC6: committed generated files are validated in the runner.
 
@@ -419,9 +434,7 @@ def test_committed_generated_file_loads_through_the_runner(
 
     with pytest.raises(UntrustedCampaignError):
         loader.load_directory(tmp_path, "generated")
-    loaded = loader.load_directory(
-        tmp_path, "generated", RunnerCheckPlayer(RunnerClient(local_runner))
-    )
+    loaded = loader.load_directory(tmp_path, "generated", sandbox_player)
 
     assert [item.slug for item in loaded] == [
         "beginner/gen-etch-a-sketch-0001"
