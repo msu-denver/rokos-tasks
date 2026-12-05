@@ -91,19 +91,67 @@ input = 0.25
 cached_input = 0.025
 output = 2.0
 
-# LLM_MODE=command (`make generate-local`): free dry runs on a model you
-# already pay for, such as Codex on a ChatGPT plan. Each call runs this
-# command with the prompt on stdin. {model} and {effort} become the calling
-# job's model and reasoning_effort from [roles] above, so a dry run uses the
-# same model per job as live mode. {schema} is replaced with a file holding
-# the reply's JSON Schema and {output} with a file the reply is read from;
-# without {output}, the reply is read from stdout. LLM_COMMAND in the
-# environment (a shell-style string) overrides it for one run.
+# LLM_MODE=command (`make generate-local`, `make stock-local`): free
+# generation on an AI subscription you already have, instead of Azure. No
+# ledger, no Azure credit. Pick the tool with BACKEND=codex|claude|gemini on
+# the make command (or LLM_BACKEND in the environment); "backend" below is
+# the default. See HOW_TO_CONFIG.md section 7.
+#
+# Each call runs the backend's argv once, from an empty temporary folder,
+# with the prompt on stdin. Placeholders in argv:
+#   {model}, {effort}  the calling job's model and effort: from the
+#                      backend's [command.backends.<name>.roles] table, or
+#                      from [roles] above when the backend has none (Codex
+#                      offers the same model as Azure, so a dry run predicts
+#                      live mode)
+#   {schema}           a file holding the reply's JSON Schema
+#   {schema_json}      the same JSON Schema, inline
+#   {output}           a file the reply is read from (else stdout is read)
+#   {prompt}           a file holding the prompt, for tools that can't read
+#                      stdin
+# "reply_fields": when the tool wraps its answer in JSON, the fields to take
+# the reply from, in order. LLM_COMMAND in the environment (a shell-style
+# string) replaces the whole command for one run.
 [command]
+backend = "codex"
+timeout_seconds = 900
+
+# OpenAI Codex CLI on a ChatGPT plan: https://developers.openai.com/codex/cli
+[command.backends.codex]
 argv = [
     "codex", "exec", "--skip-git-repo-check", "--ephemeral",
     "--sandbox", "read-only", "--model", "{model}",
     "-c", "model_reasoning_effort={effort}",
     "--output-schema", "{schema}", "--output-last-message", "{output}", "-",
 ]
-timeout_seconds = 600
+
+# Claude Code on a Claude plan: https://code.claude.com/docs
+# No tools, no saved session; the reply is checked against the schema.
+[command.backends.claude]
+argv = [
+    "claude", "-p", "--model", "{model}", "--effort", "{effort}",
+    "--tools", "", "--no-session-persistence",
+    "--output-format", "json", "--json-schema", "{schema_json}",
+]
+reply_fields = ["structured_output", "result"]
+
+[command.backends.claude.roles]
+plan = { model = "opus", effort = "medium" }
+build = { model = "opus", effort = "medium" }
+solver = { model = "sonnet", effort = "medium" }
+
+# Gemini through the Antigravity CLI (`agy`) on a Google plan. agy doesn't
+# read stdin, so it reads the prompt from {prompt}. `agy models` lists the
+# model names your plan offers.
+[command.backends.gemini]
+argv = [
+    "agy", "--model", "{model}", "--json-schema", "{schema_json}",
+    "--output-format", "json", "--print-timeout", "0s",
+    "-p", "Read the file {prompt}. It is your whole task. Answer with the JSON object it asks for, and change no files.",
+]
+reply_fields = ["structured_output", "response"]
+
+[command.backends.gemini.roles]
+plan = { model = "gemini-4-hydrogen-high", effort = "high" }
+build = { model = "gemini-4-hydrogen-high", effort = "high" }
+solver = { model = "gemini-4-hydrogen-medium", effort = "medium" }

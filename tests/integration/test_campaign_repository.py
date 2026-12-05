@@ -264,37 +264,58 @@ class TestCampaignRepository:
         medium_list = repo.validated_for(Difficulty.MEDIUM)
         assert len(medium_list) == 0
 
-    def test_count_fresh_validated(self, db_session: Session) -> None:
-        """Count only validated campaigns in the tier never used in a run."""
+    def test_count_in_stock(self, db_session: Session) -> None:
+        """Count generated campaigns the busiest player hasn't started."""
         repo = CampaignRepository(db_session)
-        repo.add(_make_campaign("beginner/fresh", "Fresh"))
-        used = repo.add(_make_campaign("beginner/played", "Played"))
-        quarantined = _make_campaign("beginner/quarantined", "Quarantined")
+        generated = []
+        for name in ("one", "two", "three"):
+            campaign = _make_campaign(f"beginner/gen-{name}", name.title())
+            campaign.source = "generated"
+            generated.append(repo.add(campaign))
+        repo.add(_make_campaign("beginner/seed", "Seed"))
+        quarantined = _make_campaign("beginner/gen-bad", "Quarantined")
+        quarantined.source = "generated"
         quarantined.status = "quarantined"
         repo.add(quarantined)
-        repo.add(_make_campaign("medium/fresh", "Other Tier", "medium"))
-        player = User(username="PlayedCampaign", password_hash="unused")
-        db_session.add(player)
+        other = _make_campaign("medium/gen-other", "Other Tier", "medium")
+        other.source = "generated"
+        repo.add(other)
+
+        assert repo.count_in_stock("beginner") == 3
+
+        busy = User(username="StockBusy", password_hash="unused")
+        casual = User(username="StockCasual", password_hash="unused")
+        db_session.add_all([busy, casual])
         db_session.flush()
         now = datetime.now(UTC)
-        db_session.add(
-            GameRun(
-                user_id=player.id,
-                campaign_id=used.id,
-                difficulty="beginner",
-                status="abandoned",
-                lives=4,
-                current_stage=1,
-                score=0,
-                started_at=now,
-                stage_started_at=now,
-                ended_at=now,
+        plays = [
+            (busy, generated[0]),
+            (busy, generated[0]),
+            (busy, generated[1]),
+            (casual, generated[2]),
+        ]
+        for player, campaign in plays:
+            db_session.add(
+                GameRun(
+                    user_id=player.id,
+                    campaign_id=campaign.id,
+                    difficulty="beginner",
+                    status="abandoned",
+                    lives=4,
+                    current_stage=1,
+                    score=0,
+                    started_at=now,
+                    stage_started_at=now,
+                    ended_at=now,
+                )
             )
-        )
+        db_session.flush()
 
-        assert repo.count_fresh_validated("beginner") == 1
-        assert repo.count_fresh_validated("medium") == 1
-        assert repo.count_fresh_validated("impossible") == 0
+        # The busiest player started two different campaigns (one twice),
+        # so one is left in stock; seeds and other tiers don't count.
+        assert repo.count_in_stock("beginner") == 1
+        assert repo.count_in_stock("medium") == 1
+        assert repo.count_in_stock("impossible") == 0
 
     def test_recent_slugs(self, db_session: Session) -> None:
         """Filter by tier, sort by creation time, and apply the limit."""

@@ -28,15 +28,19 @@ avoid_recent = 8
 
 [pool]
 # The background job (LLM_MODE=live only) keeps this many campaigns per tier
-# that nobody has played yet, so a new run never waits on the LLM. It is a
-# buffer, not a limit: as players use campaigns up, it keeps generating until
-# the budget cap in llm.toml stops it.
+# in stock, so a new run never waits on the LLM. Campaigns are shared between
+# players, so "in stock" means generated campaigns that even the busiest
+# player hasn't started yet. It is a buffer, not a limit: as players use
+# campaigns up, it keeps generating until the budget cap in llm.toml stops
+# it. `make stock-local` fills content/campaigns/generated/ to the same
+# number, and `make validate-campaigns` fails while a tier has fewer.
 fresh_per_tier = 3
 # Most campaigns one pass may try to generate for one tier (so one bad tier
 # can't burn the whole budget in a loop).
 max_attempts_per_pass = 4
-# Seconds between passes.
-interval_seconds = 300
+# Seconds between passes. A pass that finds every tier stocked only
+# counts, so a short interval costs nothing.
+interval_seconds = 60
 
 # Per-tier guidance. Difficulty is brain power AND code length: the numbers
 # are a baseline for the generator, never a hard rule. The hard rules here

@@ -24,6 +24,7 @@ from scripts import (
     validate_campaigns,
 )
 from src.business.campaigns.runner_player import RunnerCheckPlayer
+from src.business.config_files import ConfigError
 from src.business.difficulty import Difficulty
 from src.business.llm.budget import BudgetExceededError
 from src.business.llm.client import LlmUnavailableError
@@ -52,34 +53,114 @@ class ScriptedGenerator:
         return result
 
 
+def run_main(
+    args: list[str],
+    generator: ScriptedGenerator,
+    capsys: pytest.CaptureFixture[str],
+    build: MagicMock | None = None,
+) -> tuple[int, str]:
+    """Run generate_campaigns.main with fakes; return (code, output)."""
+    build = build or MagicMock(return_value=generator)
+    with (
+        patch.object(generate_campaigns, "db", MagicMock()),
+        patch.object(generate_campaigns, "build_campaign_generator", build),
+        patch.object(generate_campaigns, "llm_mode", return_value="replay"),
+    ):
+        code = generate_campaigns.main(args)
+    out = capsys.readouterr()
+    return code, out.out + out.err
+
+
 def run_generate(
     tmp_path: Path,
     generator: ScriptedGenerator,
     count: int,
     capsys: pytest.CaptureFixture[str],
 ) -> tuple[int, str]:
-    """Run generate_campaigns.main with fakes; return (code, output)."""
-    with (
-        patch.object(generate_campaigns, "db", MagicMock()),
-        patch.object(
-            generate_campaigns,
-            "build_campaign_generator",
-            return_value=generator,
-        ),
-        patch.object(generate_campaigns, "llm_mode", return_value="replay"),
-    ):
-        code = generate_campaigns.main(
-            [
-                "--tier",
-                "beginner",
-                "--count",
-                str(count),
-                "--out",
-                str(tmp_path),
-            ]
+    """Generate ``count`` Beginner campaigns into ``tmp_path``."""
+    args = ["--tier", "beginner", "--count", str(count)]
+    return run_main([*args, "--out", str(tmp_path)], generator, capsys)
+
+
+def stock(folder: Path, tier: str, count: int) -> None:
+    """Put ``count`` campaign files in ``folder``/``tier``."""
+    (folder / tier).mkdir(parents=True, exist_ok=True)
+    for number in range(count):
+        (folder / tier / f"gen-old-{number}.json").write_text("{}")
+
+
+def test_fill_tops_a_tier_up_to_the_pool_target(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """--fill generates only what's missing, retrying rejections."""
+    stock(tmp_path, "beginner", 1)
+    rejected = GenerationResult(
+        Difficulty.BEGINNER, "Thermostat", rejection="too weak"
+    )
+    accepted = [
+        GenerationResult(
+            Difficulty.BEGINNER, f"Topic {number}", {**CAMPAIGN, "n": number}
         )
-    out = capsys.readouterr()
-    return code, out.out + out.err
+        for number in range(2)
+    ]
+    args = ["--tier", "beginner", "--fill", "--out", str(tmp_path)]
+
+    code, output = run_main(
+        args, ScriptedGenerator([rejected, *accepted]), capsys
+    )
+
+    assert code == 0
+    assert len(list((tmp_path / "beginner").glob("*.json"))) == 3
+    assert "2 of 3 accepted." in output
+
+
+def test_fill_gives_up_after_its_attempts(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A tier that keeps failing stops after a few tries per campaign."""
+    stock(tmp_path, "beginner", 2)
+    rejected = GenerationResult(
+        Difficulty.BEGINNER, "Thermostat", rejection="too weak"
+    )
+    attempts = generate_campaigns.FILL_ATTEMPTS_PER_CAMPAIGN
+    args = ["--tier", "beginner", "--fill", "--out", str(tmp_path)]
+
+    code, output = run_main(
+        args, ScriptedGenerator([rejected] * attempts), capsys
+    )
+
+    assert code == generate_campaigns.NOTHING_ACCEPTED
+    assert f"0 of {attempts} accepted." in output
+
+
+def test_fill_all_with_full_stock_does_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Every tier already at the target means no LLM call at all."""
+    for tier in Difficulty:
+        stock(tmp_path, tier.value, 3)
+    args = ["--tier", "all", "--fill", "--out", str(tmp_path)]
+
+    code, output = run_main(args, ScriptedGenerator([]), capsys)
+
+    assert code == 0
+    assert "nothing to do" in output
+
+
+def test_backend_means_a_local_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """--backend picks the local tool and the command mode."""
+    accepted = GenerationResult(Difficulty.BEGINNER, "Dice Roller", CAMPAIGN)
+    build = MagicMock(return_value=ScriptedGenerator([accepted]))
+    args = ["--tier", "beginner", "--backend", "claude", "--out"]
+
+    code, _ = run_main([*args, str(tmp_path)], None, capsys, build)
+
+    assert code == 0
+    _, mode, _ = build.call_args.args
+    assert mode == "command"
+    assert build.call_args.kwargs == {"backend": "claude"}
 
 
 def test_generate_writes_accepted_and_reports_rejected(
@@ -132,7 +213,7 @@ def test_file_pool_reads_recent_slugs_newest_first(tmp_path: Path) -> None:
 
     assert pool.recent_slugs("easy", 2) == ["easy/gen-c-3", "easy/gen-b-2"]
     assert pool.recent_slugs("hard", 2) == []
-    assert pool.count_fresh_validated("easy") == 0
+    assert pool.count_in_stock("easy") == 0
 
 
 def test_print_spend_live_shows_what_is_left(
@@ -353,3 +434,48 @@ def test_generate_fails_when_nothing_is_accepted(
 
     assert code == generate_campaigns.NOTHING_ACCEPTED
     assert "0 of 1 accepted." in output
+
+
+def test_refill_keeps_its_interval_through_a_bad_config() -> None:
+    """A config saved with a mistake keeps the last interval, no crash."""
+    broken = MagicMock(side_effect=ConfigError("bad TOML"))
+    with patch.object(refill_pool, "load_generation_settings", broken):
+        assert refill_pool.next_interval(45) == 45
+
+
+def test_refill_loops_until_stopped() -> None:
+    """Live mode passes, sleeps the configured interval, and repeats."""
+    settings = MagicMock(interval_seconds=7)
+    sleeps: list[float] = []
+
+    def stop_after_two(seconds: float) -> None:
+        sleeps.append(seconds)
+        if len(sleeps) == 2:
+            raise KeyboardInterrupt
+
+    with (
+        patch.object(refill_pool, "llm_mode", return_value="live"),
+        patch.object(refill_pool, "db", MagicMock()),
+        patch.object(refill_pool, "run_pass") as run_pass,
+        patch.object(
+            refill_pool, "load_generation_settings", return_value=settings
+        ),
+        patch.object(refill_pool.time, "sleep", side_effect=stop_after_two),
+        pytest.raises(KeyboardInterrupt),
+    ):
+        refill_pool.main([])
+
+    assert sleeps == [7, 7]
+    assert run_pass.call_count == 2
+
+
+def test_generate_refuses_the_seed_folder(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """LLM-written files never land where the host trusts them."""
+    out = generate_campaigns.SEED_DIR / "easy"
+    code, output = run_main(
+        ["--tier", "easy", "--out", str(out)], ScriptedGenerator([]), capsys
+    )
+    assert code == 1
+    assert "can't be the hand-written seed folder" in output

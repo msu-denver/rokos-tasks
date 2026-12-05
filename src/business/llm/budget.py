@@ -11,6 +11,7 @@ Author(s): Tyler Black
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -83,17 +84,23 @@ class BudgetLedger:
         return self._usage.spent_since(midnight)
 
     def cost_of(self, usage: Usage) -> float:
-        """Return the estimated USD cost at the configured model price."""
+        """Return the estimated USD cost at the configured model price.
+
+        Rounded up to the micro-dollar the ledger stores, so a stored
+        cost is never below the real one and the caps stay exact.
+        """
         price = self._price_for(usage.model)
         cached_rate = price.cached_input_per_million
         if cached_rate is None:
             cached_rate = price.input_per_million
-        return (
+        micro_dollars = (
             (usage.tokens_in - usage.cached_tokens_in)
             * price.input_per_million
             + usage.cached_tokens_in * cached_rate
             + usage.tokens_out * price.output_per_million
-        ) / 1_000_000
+        )
+        # round() first drops float noise (201.00000000003 -> 201.0).
+        return math.ceil(round(micro_dollars, 6)) / 1_000_000
 
     def remaining(self) -> tuple[float, float]:
         """Return nonnegative total and daily USD balances, respectively."""

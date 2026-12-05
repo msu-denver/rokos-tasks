@@ -1,10 +1,11 @@
 """
 File: refill.py
 Description: The background pool refill job (game-design §4.6). Each pass
-    tops every tier up to its target of campaigns nobody has played yet,
-    so starting a run never waits on the LLM. Accepted campaigns join the
-    pool as source "generated"; rejected ones are logged with the reason.
-    It stops at the budget cap.
+    tops every tier up to its target stock: generated campaigns that even
+    the busiest player hasn't started (campaigns are shared between
+    players), so starting a run never waits on the LLM. Accepted
+    campaigns join the pool as source "generated"; rejected ones are
+    logged with the reason. It stops at the budget cap.
 Author(s): Tyler Black
 """
 
@@ -27,8 +28,8 @@ SaveCampaign = Callable[[dict[str, Any], str], None]
 class CampaignPool(Protocol):
     """The pool queries the job needs (CampaignRepository has them)."""
 
-    def count_fresh_validated(self, difficulty: str) -> int:
-        """Return how many validated campaigns nobody has played."""
+    def count_in_stock(self, difficulty: str) -> int:
+        """Return how many campaigns the busiest player hasn't started."""
 
     def recent_slugs(self, difficulty: str, limit: int) -> list[str]:
         """Return the tier's newest campaign slugs, newest first."""
@@ -121,13 +122,16 @@ class PoolRefillJob:
         return results
 
     def _refill(self, tier: Difficulty) -> list[GenerationResult]:
-        """Generate for one tier until it's full or out of attempts."""
+        """Generate for one tier until it's stocked or out of attempts.
+
+        The stock is counted again after every save, so a duplicate (an
+        identical campaign already stored) never counts as a new one.
+        """
         results: list[GenerationResult] = []
-        needed = self._settings.fresh_per_tier - (
-            self._pool.count_fresh_validated(tier.value)
-        )
         while (
-            needed > 0 and len(results) < self._settings.max_attempts_per_pass
+            self._pool.count_in_stock(tier.value)
+            < self._settings.fresh_per_tier
+            and len(results) < self._settings.max_attempts_per_pass
         ):
             result = self._factory.generate(tier)
             results.append(result)
@@ -136,5 +140,4 @@ class PoolRefillJob:
                     result.campaign,
                     campaign_slug(result.campaign, result.topic),
                 )
-                needed -= 1
         return results

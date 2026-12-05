@@ -131,10 +131,10 @@ class FixedPool:
         self._repo = repo
         self._tier = tier
 
-    def count_fresh_validated(self, difficulty: str) -> int:
+    def count_in_stock(self, difficulty: str) -> int:
         """Return the real count for the tier under test, else plenty."""
         if difficulty == self._tier.value:
-            return self._repo.count_fresh_validated(difficulty)
+            return self._repo.count_in_stock(difficulty)
         return 99
 
     def recent_slugs(self, difficulty: str, limit: int) -> list[str]:

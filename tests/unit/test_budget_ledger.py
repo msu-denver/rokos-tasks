@@ -152,6 +152,26 @@ def test_cost_of(ledger: BudgetLedger, model: str, expected: float) -> None:
     assert ledger.cost_of(usage) == pytest.approx(expected)
 
 
+@pytest.mark.parametrize(
+    ("tokens_out", "expected"),
+    [(161, 0.000202), (160, 0.0002), (0, 0.0)],
+)
+def test_cost_rounds_up_to_the_stored_micro_dollar(
+    repository: FakeUsageRepository, tokens_out: int, expected: float
+) -> None:
+    """A stored cost (6 decimals) is never below the real cost."""
+    ledger = BudgetLedger(
+        cast(LlmUsageRepository, repository),
+        {"nano": ModelPrice(0.2, 1.25)},
+        total_cap_usd=10.0,
+        daily_cap_usd=3.0,
+        clock=lambda: NOW,
+    )
+    usage = Usage("nano", tokens_in=0, tokens_out=tokens_out)
+
+    assert ledger.cost_of(usage) == expected
+
+
 def test_unknown_model(
     ledger: BudgetLedger, repository: FakeUsageRepository
 ) -> None:

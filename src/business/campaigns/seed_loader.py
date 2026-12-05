@@ -195,5 +195,11 @@ class SeedLoader:
         for path in sorted(root.rglob("*.json")):
             if path.name == "schema.json":
                 continue
+            if source in TRUSTED_FILE_SOURCES and path.is_symlink():
+                # A link could point at LLM-written code outside the
+                # trusted seed folder; seeds must be real files.
+                raise UntrustedCampaignError(
+                    f"{path} is a link; seed campaigns must be real files"
+                )
             loaded.append(self.load_file(path, source, player))
         return loaded

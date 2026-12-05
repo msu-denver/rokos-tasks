@@ -45,7 +45,8 @@ def test_real_llm_settings() -> None:
     assert config.total_budget_usd == 85.0
     assert config.daily_budget_usd == 10.0
     assert config.live_timeout_seconds == 600.0
-    assert config.command_timeout_seconds == 600.0
+    assert config.command_timeout_seconds == 900.0
+    assert config.command_settings.backend == "codex"
     assert {"{schema}", "{output}"} <= set(config.command)
     assert config.roles == {
         "plan": settings.RoleSettings(
@@ -81,6 +82,38 @@ def test_llm_env_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
     config = settings.load_llm_settings()
     assert (config.total_budget_usd, config.daily_budget_usd) == (9.25, 1.5)
     assert config.command == ["fake-command", "--label", "two words"]
+    assert config.command_settings.backend == settings.CUSTOM_BACKEND
+
+
+@pytest.mark.parametrize(
+    ("system", "expected"),
+    [
+        ("posix", ["C:Toolscodex.exe", "exec"]),
+        ("nt", ["C:\\Tools\\codex.exe", "exec"]),
+    ],
+)
+def test_command_override_keeps_windows_paths(
+    monkeypatch: pytest.MonkeyPatch, system: str, expected: list[str]
+) -> None:
+    """On Windows, LLM_COMMAND keeps the backslashes in a path."""
+    monkeypatch.setattr(settings.os, "name", system)
+    monkeypatch.setenv("LLM_COMMAND", "C:\\Tools\\codex.exe exec")
+    assert settings.load_llm_settings().command == expected
+
+
+@pytest.mark.parametrize("backend", ["claude", "gemini"])
+def test_command_backends(
+    monkeypatch: pytest.MonkeyPatch, backend: str
+) -> None:
+    """Pick a backend by argument or LLM_BACKEND, with its own models."""
+    by_argument = settings.load_llm_settings(backend).command_settings
+    monkeypatch.setenv("LLM_BACKEND", backend)
+    by_environment = settings.load_llm_settings().command_settings
+    assert by_argument == by_environment
+    assert by_argument.backend == backend
+    assert set(by_argument.roles) == {"plan", "build", "solver"}
+    assert by_argument.reply_fields[0] == "structured_output"
+    assert "{schema_json}" in by_argument.argv
 
 
 @pytest.mark.parametrize("name", BUDGET_VARS)
@@ -103,18 +136,55 @@ def test_invalid_budget_override(
             'reasoning_effort = "huge"',
             "unknown reasoning_effort 'huge'",
         ),
-        ("argv = [", "argv = []\nunused = [", "argv must be strings"),
-        ("argv = [", "argv = [17, ", "argv must be strings"),
-        ("argv = [", "argv = false\nunused = [", "'argv' must be list"),
+        ("argv = [", "argv = []\nunused = [", "argv must be a list"),
+        ("argv = [", "argv = [17, ", "argv must be a list"),
+        ("argv = [", "argv = false\nunused = [", "argv must be a list"),
+        ("total_usd = 85.0", "total_usd = nan", "total_usd must be a number"),
+        ("daily_usd = 10.0", "daily_usd = -1.0", "daily_usd must be a number"),
+        ("input = 2.5", "input = -2.5", "input must be a number of dollars"),
+        ("output = 12.0", "output = inf", "output must be a number"),
+        (
+            "cached_input = 0.2",
+            "cached_input = nan",
+            "cached_input must be a number",
+        ),
+        (
+            'backend = "codex"',
+            'backend = "nope"',
+            "no backend named 'nope'; pick one of claude, codex, gemini",
+        ),
+        (
+            'reply_fields = ["structured_output", "result"]',
+            "reply_fields = [1]",
+            "reply_fields must be a list of strings",
+        ),
+        (
+            'plan = { model = "opus", effort = "medium" }',
+            'plan = { model = "opus" }',
+            "'effort'",
+        ),
+        (
+            "[command.backends.claude.roles]",
+            "[command.backends.claude.roles_unused]",
+            None,
+        ),
     ],
 )
 def test_invalid_llm_config(
-    copied_config: Path, old: str, new: str, message: str
+    copied_config: Path, old: str, new: str, message: str | None
 ) -> None:
     """Reject invalid reasoning settings and command arguments."""
     _replace(copied_config / settings.LLM_CONFIG, old, new)
+    if message is None:
+        # A backend without its own roles falls back to [roles].
+        assert (
+            settings.load_llm_settings("claude").command_settings.roles == {}
+        )
+        return
     with pytest.raises(ConfigError, match=message):
+        # The default backend (Codex) first, then Claude Code's.
         settings.load_llm_settings()
+        settings.load_llm_settings("claude")
 
 
 def test_price_without_discount(copied_config: Path) -> None:
@@ -136,7 +206,7 @@ def test_real_generation_settings() -> None:
         config.fresh_per_tier,
         config.max_attempts_per_pass,
         config.interval_seconds,
-    ) == (3, 4, 300)
+    ) == (3, 4, 60)
     assert set(config.tiers) == set(Difficulty)
     beginner = config.tiers[Difficulty.BEGINNER]
     assert beginner.input_styles == ("none", "lines")

@@ -43,7 +43,11 @@ from src.business.llm.client import (
     parse_json_reply,
 )
 from src.business.llm.schemas import SMOKE_SCHEMA
-from src.business.llm.settings import LlmSettings, load_llm_settings
+from src.business.llm.settings import (
+    CommandRole,
+    LlmSettings,
+    load_llm_settings,
+)
 
 ENDPOINT = "https://example.invalid"
 DUMMY_KEY = "unit-test-dummy-key"
@@ -51,6 +55,7 @@ REQUEST = LlmRequest(
     "smoke", "smoke", "System text", "User text", "smoke", SMOKE_SCHEMA
 )
 REPLY = {"reply": "ok"}
+PLAN_REQUEST = replace(REQUEST, role="plan", purpose="plan")
 LLM_MODE = "LLM_MODE"
 LLM_REPLAY_FILE = "LLM_REPLAY_FILE"
 CONFIRM_LIVE = "CONFIRM_LIVE"
@@ -69,6 +74,7 @@ def llm_settings(monkeypatch: pytest.MonkeyPatch) -> LlmSettings:
     for name in (
         "ROKOS_CONFIG_DIR",
         "LLM_COMMAND",
+        "LLM_BACKEND",
         "LLM_TOTAL_BUDGET_USD",
         "LLM_DAILY_BUDGET_USD",
     ):
@@ -335,8 +341,12 @@ def test_command_reads_output_file() -> None:
             ),
             "capture_output": True,
             "text": True,
+            "encoding": "utf-8",
+            "errors": "replace",
             "timeout": 9,
             "check": False,
+            "cwd": str(schema_path.parent),
+            "env": {"PATH": "/bin"},
         }
         reply_path.write_text(json.dumps(REPLY), encoding="utf-8")
         return subprocess.CompletedProcess(argv, 0, stdout="not the reply")
@@ -345,6 +355,7 @@ def test_command_reads_output_file() -> None:
         ["fake-command", "--schema={schema}", "--output={output}"],
         9,
         run=run,
+        environ={"PATH": "/bin"},
     )
     assert client.complete(REQUEST) == LlmReply(REPLY)
 
@@ -677,3 +688,139 @@ def test_command_uses_each_jobs_model_and_effort(
         role.model,
         f"effort={role.reasoning_effort}",
     ]
+
+
+def _backend_settings(
+    llm_settings: LlmSettings, **changes: Any
+) -> LlmSettings:
+    """Return ``llm_settings`` with a changed local command backend."""
+    command = replace(llm_settings.command_settings, **changes)
+    return replace(llm_settings, command_settings=command)
+
+
+def test_command_backend_roles_and_wrapped_reply(
+    llm_settings: LlmSettings,
+) -> None:
+    """Use the backend's own model per job and unwrap its JSON reply."""
+    seen: list[list[str]] = []
+
+    def run(argv: list[str], **options: Any) -> subprocess.CompletedProcess:
+        seen.append(argv)
+        prompt = Path(options["cwd"], "prompt.md").read_text(encoding="utf-8")
+        assert prompt == options["input"]
+        wrapper = {"result": "chatter", "structured_output": REPLY}
+        return subprocess.CompletedProcess(argv, 0, json.dumps(wrapper), "")
+
+    settings = _backend_settings(
+        llm_settings,
+        backend="claude",
+        roles={"plan": CommandRole("opus", "high")},
+        reply_fields=("structured_output", "result"),
+    )
+    client = CommandLlmClient(
+        ["tool", "{model}", "{effort}", "{schema_json}", "{prompt}"],
+        9,
+        run=run,
+        settings=settings,
+        which=lambda name: f"/bin/{name}.cmd",
+    )
+    assert client.complete(PLAN_REQUEST) == LlmReply(REPLY)
+    program, model, effort, schema, prompt_path = seen[0]
+    assert (program, model, effort) == ("/bin/tool.cmd", "opus", "high")
+    assert json.loads(schema) == PLAN_REQUEST.schema
+    assert prompt_path.endswith("prompt.md")
+
+
+@pytest.mark.parametrize(
+    ("wrapper", "reply"),
+    [
+        ({"structured_output": None, "result": json.dumps(REPLY)}, REPLY),
+        ({"structured_output": "", "result": f"x {json.dumps(REPLY)}"}, REPLY),
+    ],
+)
+def test_command_reply_from_later_field(
+    llm_settings: LlmSettings, wrapper: dict, reply: dict
+) -> None:
+    """Fall back to the next field that holds a JSON object."""
+
+    def run(argv: list[str], **_: Any) -> subprocess.CompletedProcess:
+        return subprocess.CompletedProcess(argv, 0, json.dumps(wrapper), "")
+
+    settings = _backend_settings(
+        llm_settings, reply_fields=("structured_output", "result")
+    )
+    client = CommandLlmClient(["tool"], 9, run=run, settings=settings)
+    assert client.complete(REQUEST) == LlmReply(reply)
+
+
+@pytest.mark.parametrize(
+    ("wrapper", "message"),
+    [
+        ({"result": "Not logged in"}, "none of structured_output, result: "),
+        ({"other": 1}, "none of structured_output, result$"),
+    ],
+)
+def test_command_wrapped_reply_missing(
+    llm_settings: LlmSettings, wrapper: dict, message: str
+) -> None:
+    """Say which fields were missing, with the tool's own message."""
+
+    def run(argv: list[str], **_: Any) -> subprocess.CompletedProcess:
+        return subprocess.CompletedProcess(argv, 0, json.dumps(wrapper), "")
+
+    settings = _backend_settings(
+        llm_settings, reply_fields=("structured_output", "result")
+    )
+    client = CommandLlmClient(["tool"], 9, run=run, settings=settings)
+    with pytest.raises(LlmReplyError, match=message):
+        client.complete(REQUEST)
+
+
+def test_command_backend_without_the_job(llm_settings: LlmSettings) -> None:
+    """Name the backend whose roles table lacks the calling job."""
+    settings = _backend_settings(
+        llm_settings,
+        backend="gemini",
+        roles={"plan": CommandRole("g", "high")},
+    )
+    client = CommandLlmClient(
+        ["tool", "{model}"], 9, run=subprocess.run, settings=settings
+    )
+    with pytest.raises(ConfigError, match=r"gemini\.roles\] has no 'build'"):
+        client.complete(replace(PLAN_REQUEST, role="build"))
+
+
+def test_command_not_installed() -> None:
+    """Say the tool is missing and how to pick another."""
+
+    def run(*_: Any, **__: Any) -> subprocess.CompletedProcess:
+        raise FileNotFoundError("missing-tool")
+
+    client = CommandLlmClient(["missing-tool"], 9, run=run)
+    with pytest.raises(LlmUnavailableError, match="isn't installed"):
+        client.complete(REQUEST)
+
+
+def test_command_never_sees_the_azure_key() -> None:
+    """Live-only variables stay out of the tool's environment and errors."""
+    environ = {
+        "PATH": "/bin",
+        "AZURE_OPENAI_API_KEY": DUMMY_KEY,
+        "AZURE_OPENAI_ENDPOINT": ENDPOINT,
+        "CONFIRM_LIVE": "yes",
+    }
+    seen: dict[str, Any] = {}
+
+    def run(argv: list[str], **options: Any) -> subprocess.CompletedProcess:
+        seen.update(options["env"])
+        return subprocess.CompletedProcess(
+            argv, 1, "", f"bad request using {DUMMY_KEY}"
+        )
+
+    client = CommandLlmClient(["tool"], 9, run=run, environ=environ)
+    with pytest.raises(LlmUnavailableError) as raised:
+        client.complete(REQUEST)
+
+    assert seen == {"PATH": "/bin"}
+    assert DUMMY_KEY not in str(raised.value)
+    assert "[secret]" in str(raised.value)

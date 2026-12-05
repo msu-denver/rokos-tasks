@@ -62,9 +62,9 @@ def test_make_dev_skips_docker_in_ci() -> None:
 
 
 def test_make_down_includes_dev_profile() -> None:
-    """`make down` also removes web-dev (dev profile) and refill (llm)."""
+    """`make down` also removes web-dev (dev profile)."""
     recipe = make_recipe("down")
-    assert "docker compose --profile dev --profile llm down" in recipe
+    assert "docker compose --profile dev down" in recipe
 
 
 def test_web_dev_waits_for_healthy_db_and_runner() -> None:

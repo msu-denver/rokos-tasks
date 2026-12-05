@@ -12,6 +12,7 @@ Author(s): Tyler Black
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import urllib.error
@@ -24,7 +25,11 @@ from typing import Any, Protocol
 
 from src.business.config_files import ConfigError
 from src.business.llm.budget import BudgetLedger, Usage
-from src.business.llm.settings import LlmSettings, RoleSettings
+from src.business.llm.settings import (
+    LLM_CONFIG,
+    LlmSettings,
+    RoleSettings,
+)
 
 MODES = ("fake", "replay", "command", "live")
 DEFAULT_MODE = "fake"
@@ -33,6 +38,12 @@ V1_PATH = "/openai/v1"
 ERROR_SNIPPET = 300
 # The value CONFIRM_LIVE must hold before anything calls Azure.
 LIVE_CONFIRMATION = "yes"
+# Never handed to a local command: it runs a third-party AI tool.
+LIVE_ONLY_VARIABLES = (
+    "AZURE_OPENAI_API_KEY",
+    "AZURE_OPENAI_ENDPOINT",
+    "CONFIRM_LIVE",
+)
 # Every token is at least one byte, so a prompt's UTF-8 size is a true
 # upper bound on its input tokens; this covers the chat formatting around it.
 MESSAGE_OVERHEAD_TOKENS = 100
@@ -336,20 +347,41 @@ class CommandLlmClient:
         timeout: float,
         run: Callable[..., subprocess.CompletedProcess] = subprocess.run,
         settings: LlmSettings | None = None,
+        which: Callable[[str], str | None] = shutil.which,
+        environ: Mapping[str, str] | None = None,
     ) -> None:
         """Run ``argv`` per call; see config/llm.toml [command].
 
         With ``settings``, ``{model}`` and ``{effort}`` in ``argv`` become
-        the calling job's model and reasoning effort from llm.toml, so a
-        dry run uses the same model per job as live mode would.
+        the calling job's model and effort: from the backend's own roles
+        table, else from llm.toml's [roles], so a Codex dry run uses the
+        same model per job as live mode would. ``which`` finds the
+        program on PATH, so a Windows ``.cmd`` or ``.exe`` launcher works.
+        The command gets ``environ`` (this process's environment by
+        default) without the Azure key, endpoint, or live confirmation.
         """
         self._argv = argv
         self._timeout = timeout
         self._run = run
         self._settings = settings
+        self._which = which
+        environ = os.environ if environ is None else environ
+        self._secrets = [
+            environ[name]
+            for name in LIVE_ONLY_VARIABLES
+            if environ.get(name, "").strip()
+        ]
+        self._environ = {
+            name: value
+            for name, value in environ.items()
+            if name not in LIVE_ONLY_VARIABLES
+        }
 
     def complete(self, request: LlmRequest) -> LlmReply:
         """Run the command with the prompt on stdin and parse its reply.
+
+        The command runs from an empty temporary folder, so it never sees
+        this repository or its agent instructions.
 
         Args:
             request: The call to make.
@@ -370,48 +402,107 @@ class CommandLlmClient:
         with tempfile.TemporaryDirectory() as folder:
             schema_file = Path(folder) / "schema.json"
             output_file = Path(folder) / "reply.txt"
-            schema_file.write_text(json.dumps(request.schema))
+            prompt_file = Path(folder) / "prompt.md"
+            schema_file.write_text(
+                json.dumps(request.schema), encoding="utf-8"
+            )
+            prompt_file.write_text(prompt, encoding="utf-8")
             values = {
+                "{schema_json}": json.dumps(request.schema),
                 "{schema}": str(schema_file),
                 "{output}": str(output_file),
+                "{prompt}": str(prompt_file),
                 **self._role_values(request.role),
             }
             argv = [_fill(part, values) for part in self._argv]
-            stdout = self._call(argv, prompt)
+            stdout = self._call(argv, prompt, folder)
             text = (
                 output_file.read_text(encoding="utf-8")
                 if uses_file and output_file.exists()
                 else stdout
             )
-        return LlmReply(parse_json_reply(text))
+        return LlmReply(self._unwrap(text))
+
+    def _unwrap(self, text: str) -> dict[str, Any]:
+        """Return the reply, taken from the tool's JSON wrapper if any.
+
+        Tools such as Claude Code and agy print their own JSON object with
+        the answer in a field; ``reply_fields`` names those fields.
+        """
+        fields = (
+            self._settings.command_settings.reply_fields
+            if self._settings is not None
+            else ()
+        )
+        if not fields:
+            return parse_json_reply(text)
+        wrapper = parse_json_reply(text)
+        for field in fields:
+            value = wrapper.get(field)
+            if isinstance(value, dict):
+                return value
+            if isinstance(value, str) and value.strip():
+                try:
+                    return parse_json_reply(value)
+                except LlmReplyError:
+                    continue
+        detail = wrapper.get("result") or wrapper.get("error") or ""
+        raise LlmReplyError(
+            f"the command's reply had none of {', '.join(fields)}"
+            + (f": {str(detail)[:ERROR_SNIPPET]}" if detail else "")
+        )
 
     def _role_values(self, role: str) -> dict[str, str]:
         """Return the job's ``{model}`` and ``{effort}``, if known."""
         if self._settings is None:
             return {}
+        own = self._settings.command_settings.roles
+        if own:
+            if role not in own:
+                raise ConfigError(
+                    f"{LLM_CONFIG} [command.backends."
+                    f"{self._settings.command_settings.backend}.roles] has "
+                    f"no {role!r} job"
+                )
+            return {"{model}": own[role].model, "{effort}": own[role].effort}
         settings = self._settings.role(role)
         return {
             "{model}": settings.model,
             "{effort}": settings.reasoning_effort,
         }
 
-    def _call(self, argv: list[str], prompt: str) -> str:
-        """Run the command; return its stdout or fail clearly."""
+    def _call(self, argv: list[str], prompt: str, folder: str) -> str:
+        """Run the command in ``folder``; return its stdout or fail clearly."""
+        program = self._which(argv[0]) or argv[0]
         try:
             completed = self._run(
-                argv,
+                [program, *argv[1:]],
                 input=prompt,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=self._timeout,
                 check=False,
+                cwd=folder,
+                env=self._environ,
             )
+        except FileNotFoundError as error:
+            raise LlmUnavailableError(
+                f"{argv[0]!r} isn't installed or isn't on PATH. Install it, "
+                "or pick another tool with BACKEND=codex|claude|gemini "
+                "(HOW_TO_CONFIG.md section 7)"
+            ) from error
         except (OSError, subprocess.TimeoutExpired) as error:
             raise LlmUnavailableError(
                 f"the dry-run command failed: {error}"
             ) from error
         if completed.returncode != 0:
-            tail = (completed.stderr or "")[-ERROR_SNIPPET:]
+            tail = completed.stderr or completed.stdout or ""
+            # Redact before cutting, so no piece of a secret survives.
+            for secret in self._secrets:
+                tail = tail.replace(secret, "[secret]")
+            tail = tail[-ERROR_SNIPPET:]
             raise LlmUnavailableError(
                 f"the dry-run command exited {completed.returncode}: {tail}"
             )

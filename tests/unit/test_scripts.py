@@ -71,6 +71,37 @@ class TestValidateCampaignsScript:
         )
         assert ret == 1
 
+    def test_stock_problems_name_each_short_tier(self, tmp_path: Path) -> None:
+        """A tier below the stock target is an error that says the fix."""
+        for tier, count in (("beginner", 3), ("easy", 1)):
+            (tmp_path / tier).mkdir()
+            for number in range(count):
+                (tmp_path / tier / f"gen-{number}.json").write_text("{}")
+
+        problems = validate_campaigns.stock_problems(tmp_path, 3)
+
+        assert len(problems) == 5
+        assert "1 generated campaign(s)" in problems[0]
+        assert "make stock-local TIER=easy" in problems[0]
+        assert all("beginner" not in problem for problem in problems)
+
+    def test_short_stock_fails_the_full_run(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """With no arguments, a tier short of stock fails validation."""
+        with (
+            patch.object(validate_campaigns, "CAMPAIGN_DIRS", ()),
+            patch.object(
+                validate_campaigns,
+                "stock_problems",
+                return_value=["[easy] 0 generated campaign(s)"],
+            ),
+        ):
+            ret = validate_campaigns.main(["scripts/validate_campaigns.py"])
+
+        assert ret == 1
+        assert "[easy] 0 generated campaign(s)" in capsys.readouterr().out
+
 
 class TestSeedScript:
     """Tests for seed CLI utility."""

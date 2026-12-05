@@ -24,7 +24,7 @@ Decide what the finished program is, the way its user would describe it, and wha
 - **A stage that reads input should keep reading it (a loop)** whenever that lets one run of the check test every rule. A stage that reads one line and exits can only be tested with one line.
 - **Every stage must be testable deterministically,** even if the player's program uses randomness the prompt allows.
 
-Allowed input styles for this tier: {{ gen.input_styles | join(", ") }}. Use no other.
+Allowed input styles for this tier: {{ gen.input_styles | join(", ") }}. Use no other. From Stage 2 on, every stage reads input ({{ gen.input_styles | reject("equalto", "none") | join(" or ") }}), because a stage without input could be passed by printing fixed text.
 
 {% include "_contract.md" %}
 

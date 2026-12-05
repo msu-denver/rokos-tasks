@@ -1,7 +1,8 @@
 """
 File: validate_campaigns.py
 Description: Validates every committed campaign JSON file (hand-written
-    seeds and reviewed generated campaigns) against the schema and rules.
+    seeds and reviewed generated campaigns) against the schema and rules,
+    and checks that every tier has its stock of generated campaigns.
 Author(s): Tyler Black
 """
 
@@ -20,6 +21,10 @@ from src.business.campaigns.runner_player import (  # noqa: E402
     RunnerCheckPlayer,
 )
 from src.business.campaigns.validator import CampaignValidator  # noqa: E402
+from src.business.difficulty import Difficulty  # noqa: E402
+from src.business.llm.settings import (  # noqa: E402
+    load_generation_settings,
+)
 from src.business.runner_client import (  # noqa: E402
     RunnerClient,
     RunnerUnavailableError,
@@ -50,20 +55,49 @@ def runner_player() -> CheckPlayer:
     )
 
 
-def validate_all_campaigns(paths: list[Path]) -> int:
+def stock_problems(generated_dir: Path, target: int) -> list[str]:
+    """Return a problem for each tier with too few generated campaigns.
+
+    Every tier keeps ``target`` committed generated campaigns, so a fresh
+    database (and LLM_MODE=fake) always has campaigns in stock.
+
+    Args:
+        generated_dir: content/campaigns/generated/.
+        target: [pool] fresh_per_tier from config/generation.toml.
+
+    Returns:
+        One message per tier that is short.
+    """
+    problems = []
+    for tier in Difficulty:
+        count = len(list((generated_dir / tier.value).glob("*.json")))
+        if count < target:
+            problems.append(
+                f"[{generated_dir / tier.value}] {count} generated "
+                f"campaign(s); every tier keeps at least {target} in stock. "
+                f"Run `make stock-local TIER={tier.value}` (HOW_TO_CONFIG.md "
+                "section 7)."
+            )
+    return problems
+
+
+def validate_all_campaigns(
+    paths: list[Path], problems: list[str] | None = None
+) -> int:
     """Validate all given campaign files and report errors.
 
     Args:
         paths: List of campaign JSON files to validate.
+        problems: Errors already found, such as a tier short of stock.
 
     Returns:
         0 if all campaigns are valid, 1 otherwise.
     """
-    if not paths:
+    if not paths and not problems:
         print("No campaign files found to validate.")
         return 0
 
-    all_errors: list[str] = []
+    all_errors: list[str] = list(problems or [])
     player = None
     for file_path in paths:
         if is_generated(file_path):
@@ -97,15 +131,15 @@ def validate_all_campaigns(paths: list[Path]) -> int:
 def main(argv: list[str]) -> int:
     """Entry point for the validate_campaigns CLI utility."""
     if len(argv) > 1:
-        paths = [Path(arg) for arg in argv[1:]]
-    else:
-        paths = [
-            path
-            for folder in CAMPAIGN_DIRS
-            if folder.exists()
-            for path in sorted(folder.rglob("*.json"))
-        ]
-    return validate_all_campaigns(paths)
+        return validate_all_campaigns([Path(arg) for arg in argv[1:]])
+    paths = [
+        path
+        for folder in CAMPAIGN_DIRS
+        if folder.exists()
+        for path in sorted(folder.rglob("*.json"))
+    ]
+    target = load_generation_settings().fresh_per_tier
+    return validate_all_campaigns(paths, stock_problems(GENERATED_DIR, target))
 
 
 if __name__ == "__main__":  # pragma: no cover - thin CLI entrypoint

@@ -91,6 +91,7 @@ def build_campaign_generator(
     player: CheckPlayer,
     mode: str | None = None,
     record_to: Path | None = None,
+    backend: str | None = None,
 ) -> CampaignGenerator:
     """Construct the generation pipeline from the files in config/.
 
@@ -98,6 +99,8 @@ def build_campaign_generator(
         player: Plays programs for validation; must use the runner.
         mode: The LLM mode instead of LLM_MODE.
         record_to: Also save every LLM reply here, for replay.
+        backend: The local tool for LLM_MODE=command (codex, claude,
+            gemini) instead of the configured default.
 
     Returns:
         CampaignGenerator ready to generate.
@@ -105,7 +108,7 @@ def build_campaign_generator(
     Raises:
         GenerationDisabledError: In fake mode.
     """
-    llm_settings = load_llm_settings()
+    llm_settings = load_llm_settings(backend)
     generation = load_generation_settings()
     client = build_llm_client(
         llm_settings,

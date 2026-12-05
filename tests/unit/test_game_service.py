@@ -4,6 +4,7 @@ Description: Tests campaign selection, run startup, and stage progression.
 Author(s): Tyler Black, Steph Rivera, Cameron Greeson, Richard Hall
 """
 
+import random
 import subprocess
 import sys
 from datetime import UTC, datetime, timedelta
@@ -48,51 +49,66 @@ EARLIER = NOW - timedelta(days=1)
 PLAYER_ID = 7
 
 
+class RecordingChoice:
+    """A random source that records each draw and takes the first."""
+
+    def __init__(self) -> None:
+        """Start with no draws."""
+        self.draws: list[list[int]] = []
+
+    def choice(self, campaigns: list[Campaign]) -> Campaign:
+        """Record the candidates' IDs and return the first."""
+        self.draws.append([campaign.id for campaign in campaigns])
+        return campaigns[0]
+
+
 @pytest.mark.parametrize(
-    ("history", "selected_id"),
+    ("history", "candidates"),
     [
-        ({1: EARLIER}, 2),
-        ({1: NOW, 2: EARLIER, 3: EARLIER}, 2),
-        ({1: NOW, 2: NOW, 3: NOW}, 1),
+        ({1: EARLIER}, [2, 3]),
+        ({1: NOW, 2: EARLIER, 3: EARLIER}, [2, 3]),
+        ({1: NOW, 2: NOW, 3: NOW}, [1, 2, 3]),
     ],
 )
 def test_selector_uses_validated_tier_pool_and_player_history(
-    history: dict[int, datetime], selected_id: int
+    history: dict[int, datetime], candidates: list[int]
 ) -> None:
-    """Choose unplayed first, then least recently started, then lowest ID."""
+    """Draw from the unplayed, else from the least recently started."""
     campaigns = Mock(spec=CampaignRepository)
     campaigns.validated_for.return_value = [
         Campaign(id=number) for number in (3, 1, 2)
     ]
     runs = Mock(spec=RunRepository)
     runs.last_started_by_user.return_value = history
+    rng = RecordingChoice()
 
-    selected = CampaignSelector(campaigns, runs).choose(
+    selected = CampaignSelector(campaigns, runs, rng).choose(
         PLAYER_ID, Difficulty.BEGINNER
     )
 
-    assert selected.id == selected_id
+    assert rng.draws == [candidates]
+    assert selected.id == candidates[0]
     campaigns.validated_for.assert_called_once_with(Difficulty.BEGINNER)
     runs.last_started_by_user.assert_called_once_with(PLAYER_ID)
 
 
 @pytest.mark.parametrize(
-    ("history", "selected_id"),
+    ("history", "candidates"),
     [
-        ({}, 2),
-        ({2: NOW}, 3),
-        ({2: NOW, 3: EARLIER}, 1),
-        ({1: NOW, 2: NOW, 3: EARLIER}, 3),
+        ({}, [2, 3]),
+        ({2: NOW}, [3]),
+        ({2: NOW, 3: EARLIER}, [1]),
+        ({1: NOW, 2: NOW, 3: EARLIER}, [3]),
     ],
 )
 def test_selector_prefers_unplayed_generated_campaigns(
-    history: dict[int, datetime], selected_id: int
+    history: dict[int, datetime], candidates: list[int]
 ) -> None:
     """US11: an unplayed generated campaign beats an unplayed seed.
 
-    Seeds (lower IDs, loaded first) only fill gaps: once every generated
-    campaign is played, an unplayed seed comes next, and after that the
-    least recently started campaign of any kind.
+    Seeds only fill gaps: once every generated campaign is played, an
+    unplayed seed comes next, and after that the least recently started
+    campaign of any kind.
     """
     campaigns = Mock(spec=CampaignRepository)
     campaigns.validated_for.return_value = [
@@ -102,12 +118,54 @@ def test_selector_prefers_unplayed_generated_campaigns(
     ]
     runs = Mock(spec=RunRepository)
     runs.last_started_by_user.return_value = history
+    rng = RecordingChoice()
 
-    selected = CampaignSelector(campaigns, runs).choose(
-        PLAYER_ID, Difficulty.EASY
-    )
+    CampaignSelector(campaigns, runs, rng).choose(PLAYER_ID, Difficulty.EASY)
 
-    assert selected.id == selected_id
+    assert rng.draws == [candidates]
+
+
+def play_through(seed: int, pool: list[Campaign]) -> list[int]:
+    """Return the order one player gets every campaign in ``pool``."""
+    campaigns = Mock(spec=CampaignRepository)
+    campaigns.validated_for.return_value = pool
+    history: dict[int, datetime] = {}
+    runs = Mock(spec=RunRepository)
+    runs.last_started_by_user.return_value = history
+    selector = CampaignSelector(campaigns, runs, random.Random(seed))
+    order = []
+    for turn in range(len(pool)):
+        chosen = selector.choose(PLAYER_ID, Difficulty.HARD)
+        history[chosen.id] = NOW + timedelta(minutes=turn)
+        order.append(chosen.id)
+    return order
+
+
+def test_players_share_campaigns_in_different_random_orders() -> None:
+    """US11: every player gets every shared campaign, in their own order.
+
+    Nothing is reserved for whoever it was generated for, and the order
+    isn't the pool's order, so one player's A, B, C is another's C, D, A.
+    """
+    pool = [Campaign(id=number, source="generated") for number in range(8)]
+
+    orders = {tuple(play_through(seed, pool)) for seed in range(5)}
+
+    assert all(sorted(order) == list(range(8)) for order in orders)
+    assert len(orders) == 5
+    assert tuple(range(8)) not in orders
+
+
+def test_selector_defaults_to_system_randomness() -> None:
+    """Without a seeded source, draws come from the OS's randomness."""
+    campaigns = Mock(spec=CampaignRepository)
+    campaigns.validated_for.return_value = [Campaign(id=1)]
+    runs = Mock(spec=RunRepository)
+    runs.last_started_by_user.return_value = {}
+    selector = CampaignSelector(campaigns, runs)
+
+    assert isinstance(selector._rng, random.SystemRandom)
+    assert selector.choose(PLAYER_ID, Difficulty.EASY).id == 1
 
 
 def test_selector_raises_when_tier_has_no_validated_campaigns() -> None:

@@ -1,11 +1,13 @@
 """
 File: generate_campaigns.py
 Description: Generates campaigns by hand (make generate-campaigns for
-    live Azure, make generate-local for a free dry run on a local command
-    such as Codex). Runs on the host; every LLM-written program is
-    validated inside the runner container. Accepted campaigns are written
-    to content/campaigns/generated/<tier>/ for a human to review and
-    commit; rejected ones are printed with their reasons.
+    live Azure; make generate-local and make stock-local for free runs on
+    a local AI tool: Codex, Claude Code, or Gemini). Runs on the host on
+    any OS; every LLM-written program is validated inside the runner
+    container. Accepted campaigns are written to
+    content/campaigns/generated/<tier>/ for a human to review and commit;
+    rejected ones are printed with their reasons. --fill tops each tier's
+    folder up to the pool target, so every tier has campaigns in stock.
 Author(s): Tyler Black
 """
 
@@ -52,11 +54,17 @@ from src.business.service_factory import (  # noqa: E402
 from src.data.database import db  # noqa: E402
 
 DEFAULT_OUT = _ROOT / "content" / "campaigns" / "generated"
+# Files here are trusted and may be played on the host, so the generator
+# must never write LLM-written campaigns into it.
+SEED_DIR = _ROOT / "content" / "campaigns" / "seed"
 DEFAULT_DATABASE_URL = (
     "postgresql+psycopg://rokos:rokos@localhost:5433/rokos_tasks"
 )
 # Exit code when every campaign was rejected.
 NOTHING_ACCEPTED = 2
+ALL_TIERS = "all"
+# With --fill, the most attempts per campaign still needed in a tier.
+FILL_ATTEMPTS_PER_CAMPAIGN = 3
 # Live runs record every call in the database, so it must be up first.
 DATABASE_DOWN = (
     "The database isn't reachable, so spending can't be checked or "
@@ -80,7 +88,7 @@ class FilePool:
         )
         return [f"{difficulty}/{path.stem}" for path in files[:limit]]
 
-    def count_fresh_validated(self, difficulty: str) -> int:
+    def count_in_stock(self, difficulty: str) -> int:
         """Return 0: the manual command always generates what it's asked."""
         return 0
 
@@ -89,9 +97,27 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     """Parse the command line."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--tier", required=True, choices=[tier.value for tier in Difficulty]
+        "--tier",
+        required=True,
+        choices=[tier.value for tier in Difficulty] + [ALL_TIERS],
     )
     parser.add_argument("--count", type=int, default=1)
+    parser.add_argument(
+        "--fill",
+        action="store_true",
+        help="instead of --count, top each tier's folder up to "
+        "[pool] fresh_per_tier campaigns (config/generation.toml)",
+    )
+    parser.add_argument(
+        "--local",
+        action="store_true",
+        help="generate free on a local AI tool (LLM_MODE=command)",
+    )
+    parser.add_argument(
+        "--backend",
+        help="the local tool: codex, claude, or gemini (implies --local; "
+        "default: [command] backend in config/llm.toml)",
+    )
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     parser.add_argument(
         "--shape",
@@ -129,6 +155,41 @@ def save(result: GenerationResult, out_dir: Path) -> Path:
     return path
 
 
+def existing(out_dir: Path, tier: Difficulty) -> int:
+    """Return how many campaign files ``tier`` already has."""
+    return len(list((out_dir / tier.value).glob("*.json")))
+
+
+def plan_runs(
+    args: argparse.Namespace, target: int
+) -> list[tuple[Difficulty, int, int]]:
+    """Return (tier, campaigns wanted, most attempts) for each tier.
+
+    Args:
+        args: The parsed command line.
+        target: The pool target per tier, for --fill.
+
+    Returns:
+        One entry per tier that needs campaigns.
+    """
+    tiers = (
+        list(Difficulty) if args.tier == ALL_TIERS else [Difficulty(args.tier)]
+    )
+    runs = []
+    for tier in tiers:
+        wanted = (
+            max(0, target - existing(args.out, tier))
+            if args.fill
+            else args.count
+        )
+        if wanted:
+            attempts = (
+                wanted * FILL_ATTEMPTS_PER_CAMPAIGN if args.fill else wanted
+            )
+            runs.append((tier, wanted, attempts))
+    return runs
+
+
 def print_spend(mode: str) -> None:
     """Print the money spent and left (live mode only)."""
     if mode != "live":
@@ -144,26 +205,43 @@ def print_spend(mode: str) -> None:
 
 
 def main(argv: list[str]) -> int:
-    """Generate ``--count`` campaigns for ``--tier``; return an exit code."""
+    """Generate the campaigns asked for; return an exit code."""
     args = parse_args(argv)
-    mode = llm_mode()
+    out = args.out.resolve()
+    if out == SEED_DIR.resolve() or SEED_DIR.resolve() in out.parents:
+        print(
+            "Stopped: --out can't be the hand-written seed folder; "
+            "generated campaigns only ever play in the runner.",
+            file=sys.stderr,
+        )
+        return 1
+    mode = "command" if args.local or args.backend else llm_mode()
     db.init(os.getenv("DATABASE_URL", DEFAULT_DATABASE_URL))
     player = RunnerCheckPlayer(
         RunnerClient(transport=ComposeExecRunnerTransport())
     )
+    accepted = attempted = 0
     try:
+        settings = load_generation_settings()
         factory = CampaignFactory(
-            build_campaign_generator(player, mode, args.record),
+            build_campaign_generator(
+                player, mode, args.record, backend=args.backend
+            ),
             FilePool(args.out),
             TopicPicker(),
-            load_generation_settings(),
+            settings,
         )
-        accepted = 0
-        for _ in range(args.count):
-            result = factory.generate(Difficulty(args.tier), args.shape)
-            path = save(result, args.out) if result.accepted else None
-            accepted += result.accepted
-            report(result, path)
+        for tier, wanted, attempts in plan_runs(args, settings.fresh_per_tier):
+            made = 0
+            for _ in range(attempts):
+                if made == wanted:
+                    break
+                result = factory.generate(tier, args.shape)
+                path = save(result, args.out) if result.accepted else None
+                made += result.accepted
+                attempted += 1
+                report(result, path)
+            accepted += made
     except (
         BudgetExceededError,
         ConfigError,
@@ -178,7 +256,10 @@ def main(argv: list[str]) -> int:
     finally:
         print_spend(mode)
         db.remove()
-    print(f"{accepted} of {args.count} accepted.")
+    if not attempted:
+        print("Every tier already has its campaigns; nothing to do.")
+        return 0
+    print(f"{accepted} of {attempted} accepted.")
     # Nothing accepted is a failure, so a make target stops here instead
     # of going on to play a pool with nothing new in it.
     return 0 if accepted else NOTHING_ACCEPTED

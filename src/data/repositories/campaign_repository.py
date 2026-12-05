@@ -13,6 +13,9 @@ from src.data.models.campaign import Campaign, Stage
 from src.data.models.game_run import GameRun
 from src.data.repositories.base_repository import BaseRepository
 
+# Campaigns the US11 pipeline wrote, as opposed to hand-written "seed".
+GENERATED_SOURCE = "generated"
+
 
 class CampaignRepository(BaseRepository[Campaign]):
     """Repository handling database operations for campaigns."""
@@ -130,15 +133,38 @@ class CampaignRepository(BaseRepository[Campaign]):
         )
         return set(self._session.scalars(query))
 
-    def count_fresh_validated(self, difficulty: str) -> int:
-        """Count validated campaigns in the tier with no game runs."""
-        used = select(GameRun.id).where(GameRun.campaign_id == Campaign.id)
-        stmt = select(func.count(Campaign.id)).where(
+    def count_in_stock(self, difficulty: str) -> int:
+        """Count the tier's generated campaigns every player still has.
+
+        Campaigns are shared, so stock is per player: the validated
+        generated campaigns minus the most of them any one player has
+        started. With nobody playing yet, it's all of them.
+
+        Args:
+            difficulty: Lowercase difficulty name.
+
+        Returns:
+            How many campaigns the busiest player hasn't started.
+        """
+        in_tier = (
             Campaign.difficulty == difficulty,
             Campaign.status == "validated",
-            ~used.exists(),
+            Campaign.source == GENERATED_SOURCE,
         )
-        return self._session.execute(stmt).scalar_one()
+        total = self._session.execute(
+            select(func.count(Campaign.id)).where(*in_tier)
+        ).scalar_one()
+        per_player = (
+            select(func.count(func.distinct(GameRun.campaign_id)).label("n"))
+            .join(Campaign, Campaign.id == GameRun.campaign_id)
+            .where(*in_tier)
+            .group_by(GameRun.user_id)
+            .subquery()
+        )
+        most_played = self._session.execute(
+            select(func.max(per_player.c.n))
+        ).scalar_one()
+        return total - (most_played or 0)
 
     def recent_slugs(self, difficulty: str, limit: int) -> list[str]:
         """Return up to limit slugs in the tier, newest first."""

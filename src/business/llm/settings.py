@@ -20,6 +20,8 @@ LLM_CONFIG = "llm.toml"
 GENERATION_CONFIG = "generation.toml"
 INPUT_STYLES = ("none", "lines", "keys")
 REASONING_EFFORTS = ("minimal", "low", "medium", "high")
+# The backend name when LLM_COMMAND replaces the configured command.
+CUSTOM_BACKEND = "custom"
 
 
 @dataclass(frozen=True)
@@ -33,6 +35,25 @@ class RoleSettings:
 
 
 @dataclass(frozen=True)
+class CommandRole:
+    """The model and effort one job uses on a local command backend."""
+
+    model: str
+    effort: str
+
+
+@dataclass(frozen=True)
+class CommandSettings:
+    """The local command that answers in LLM_MODE=command."""
+
+    backend: str
+    argv: list[str]
+    timeout_seconds: float
+    roles: dict[str, CommandRole]
+    reply_fields: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class LlmSettings:
     """Everything in config/llm.toml, with environment overrides."""
 
@@ -41,8 +62,17 @@ class LlmSettings:
     live_timeout_seconds: float
     roles: dict[str, RoleSettings]
     prices: dict[str, ModelPrice]
-    command: list[str]
-    command_timeout_seconds: float
+    command_settings: CommandSettings
+
+    @property
+    def command(self) -> list[str]:
+        """Return the local command's argv, before placeholders."""
+        return self.command_settings.argv
+
+    @property
+    def command_timeout_seconds(self) -> float:
+        """Return how long one local command call may take."""
+        return self.command_settings.timeout_seconds
 
     def role(self, name: str) -> RoleSettings:
         """Return the settings for job ``name``.
@@ -84,6 +114,17 @@ class GenerationSettings:
     voice_examples: tuple[str, ...]
 
 
+def _money(value: float, where: str) -> float:
+    """Return ``value`` if it is a finite, non-negative dollar amount.
+
+    TOML accepts ``nan`` and ``inf``, and a cap of NaN would never be
+    reached, so every cap and price passes through here.
+    """
+    if not math.isfinite(value) or value < 0:
+        raise ConfigError(f"{where} must be a number of dollars, got {value}")
+    return value
+
+
 def _env_float(name: str, default: float) -> float:
     """Return a float from the environment, or ``default``."""
     raw = os.getenv(name)
@@ -117,26 +158,91 @@ def _price(name: str, table: dict[str, Any]) -> ModelPrice:
     where = f'{LLM_CONFIG} [prices."{name}"]'
     cached = table.get("cached_input")
     return ModelPrice(
-        input_per_million=require(table, "input", float, where),
-        output_per_million=require(table, "output", float, where),
-        cached_input_per_million=(None if cached is None else float(cached)),
+        input_per_million=_money(
+            require(table, "input", float, where), f"{where} input"
+        ),
+        output_per_million=_money(
+            require(table, "output", float, where), f"{where} output"
+        ),
+        cached_input_per_million=(
+            None
+            if cached is None
+            else _money(float(cached), f"{where} cached_input")
+        ),
     )
 
 
-def _command() -> list[str]:
-    """Return the dry-run command: LLM_COMMAND, or llm.toml's argv."""
+def _strings(value: Any, where: str, name: str) -> list[str]:
+    """Return ``value`` if it is a non-empty list of strings."""
+    if (
+        not isinstance(value, list)
+        or not value
+        or not all(isinstance(part, str) for part in value)
+    ):
+        raise ConfigError(f"{where}: {name} must be a list of strings")
+    return value
+
+
+def _command_roles(table: Any, where: str) -> dict[str, CommandRole]:
+    """Parse a backend's ``roles`` table (model and effort per job)."""
+    if table is None:
+        return {}
+    if not isinstance(table, dict):
+        raise ConfigError(f"{where}: roles must be a table")
+    return {
+        name: CommandRole(
+            model=require(role, "model", str, f"{where}.roles.{name}"),
+            effort=require(role, "effort", str, f"{where}.roles.{name}"),
+        )
+        for name, role in table.items()
+    }
+
+
+def _command(table: dict[str, Any], backend: str | None) -> CommandSettings:
+    """Return the local command for ``backend``.
+
+    LLM_COMMAND (a shell-style string) replaces it for one run. Otherwise
+    the backend is ``backend``, else LLM_BACKEND, else [command] backend.
+    """
+    timeout = float(table.get("timeout_seconds", 600))
     override = os.getenv("LLM_COMMAND")
     if override:
-        return shlex.split(override)
-    table = load_toml(LLM_CONFIG).get("command", {})
-    argv = require(table, "argv", list, f"{LLM_CONFIG} [command]")
-    if not argv or not all(isinstance(part, str) for part in argv):
-        raise ConfigError(f"{LLM_CONFIG} [command]: argv must be strings")
-    return argv
+        # Windows paths keep their backslashes under non-POSIX rules.
+        argv = shlex.split(override, posix=os.name != "nt")
+        return CommandSettings(CUSTOM_BACKEND, argv, timeout, {}, ())
+    where = f"{LLM_CONFIG} [command]"
+    name = (
+        backend
+        or os.getenv("LLM_BACKEND")
+        or require(table, "backend", str, where)
+    ).strip()
+    backends = table.get("backends", {})
+    if name not in backends:
+        raise ConfigError(
+            f"{where}: no backend named {name!r}; pick one of "
+            f"{', '.join(sorted(backends)) or 'none'}"
+        )
+    where = f"{LLM_CONFIG} [command.backends.{name}]"
+    chosen = backends[name]
+    return CommandSettings(
+        backend=name,
+        argv=_strings(chosen.get("argv"), where, "argv"),
+        timeout_seconds=timeout,
+        roles=_command_roles(chosen.get("roles"), where),
+        reply_fields=tuple(
+            _strings(chosen["reply_fields"], where, "reply_fields")
+            if "reply_fields" in chosen
+            else ()
+        ),
+    )
 
 
-def load_llm_settings() -> LlmSettings:
+def load_llm_settings(backend: str | None = None) -> LlmSettings:
     """Read config/llm.toml, applying the budget overrides.
+
+    Args:
+        backend: The local command backend to use (LLM_MODE=command)
+            instead of LLM_BACKEND or llm.toml's default.
 
     Returns:
         The parsed settings.
@@ -150,10 +256,18 @@ def load_llm_settings() -> LlmSettings:
     command = data.get("command", {})
     return LlmSettings(
         total_budget_usd=_env_float(
-            "LLM_TOTAL_BUDGET_USD", require(budget, "total_usd", float, where)
+            "LLM_TOTAL_BUDGET_USD",
+            _money(
+                require(budget, "total_usd", float, where),
+                f"{where} total_usd",
+            ),
         ),
         daily_budget_usd=_env_float(
-            "LLM_DAILY_BUDGET_USD", require(budget, "daily_usd", float, where)
+            "LLM_DAILY_BUDGET_USD",
+            _money(
+                require(budget, "daily_usd", float, where),
+                f"{where} daily_usd",
+            ),
         ),
         live_timeout_seconds=require(
             data.get("live", {}), "timeout_seconds", float, LLM_CONFIG
@@ -166,8 +280,7 @@ def load_llm_settings() -> LlmSettings:
             name: _price(name, table)
             for name, table in data.get("prices", {}).items()
         },
-        command=_command(),
-        command_timeout_seconds=float(command.get("timeout_seconds", 600)),
+        command_settings=_command(command, backend),
     )
 
 

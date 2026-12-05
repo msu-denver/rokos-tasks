@@ -486,6 +486,10 @@ class _StageCheck:
                 "a program printing one fixed screen",
                 screen_program(first_screen),
             )
+            problems += self._must_fail(
+                "a program printing one fixed screen and exiting",
+                static_program(first_screen),
+            )
         # Passing is fine here; crashing the check script is not. Each
         # screen is played both ways, since a check may first test whether
         # the program exits.

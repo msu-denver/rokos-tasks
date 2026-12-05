@@ -185,10 +185,12 @@ class CampaignGenerator:
     ) -> list[str]:
         """Return how one planned stage breaks the tier's rules."""
         guidance = self._settings.tiers[tier]
+        # From Stage 2 on a stage must read input: a "none" stage's
+        # output never changes, so printing it as fixed text would pass.
         allowed = (
             guidance.first_stage_styles
             if number == 1
-            else guidance.input_styles
+            else tuple(s for s in guidance.input_styles if s != "none")
         )
         if not isinstance(stage, dict) or stage.get("stage") != number:
             return [f"stages must be numbered 1 to {tier.stages}"]

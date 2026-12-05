@@ -8,8 +8,8 @@ PYTHON ?= python3
 LINT_PATHS = src tests scripts
 
 .PHONY: setup lint fmt test coverage check dev up down db runner migrate seed validate-campaigns \
-	generate-campaigns generate-local generate-campaigns-and-play llm-smoke \
-	llm-spend refill
+	generate-campaigns generate-local stock-local generate-campaigns-and-play \
+	llm-smoke llm-spend refill
 
 ## Install pinned dependencies.
 setup:
@@ -72,16 +72,27 @@ validate-campaigns: runner
 ## Example: make generate-campaigns TIER=hard COUNT=1
 generate-campaigns:
 	LLM_MODE=live $(PYTHON) scripts/generate_campaigns.py \
-		--tier $(TIER) --count $(or $(COUNT),1) $(if $(RECORD),--record $(RECORD))
-
-## The same pipeline as a free dry run on config/llm.toml's [command]
-## (Codex by default). Needs `make runner db`. No Azure, no ledger.
-## Example: make generate-local TIER=medium COUNT=1 OUT=/tmp/campaigns
-generate-local:
-	LLM_MODE=command $(PYTHON) scripts/generate_campaigns.py \
 		--tier $(TIER) --count $(or $(COUNT),1) \
-		$(if $(OUT),--out $(OUT)) $(if $(RECORD),--record $(RECORD)) \
+		$(if $(RECORD),--record "$(RECORD)")
+
+## The same pipeline free, on an AI tool you already have: BACKEND=codex
+## (the default), claude, or gemini (config/llm.toml [command]). Needs
+## `make runner`. No Azure, no ledger.
+## Example: make generate-local TIER=medium BACKEND=claude OUT=/tmp/campaigns
+generate-local: runner
+	$(PYTHON) scripts/generate_campaigns.py --local \
+		--tier $(TIER) --count $(or $(COUNT),1) \
+		$(if $(BACKEND),--backend $(BACKEND)) \
+		$(if $(OUT),--out "$(OUT)") $(if $(RECORD),--record "$(RECORD)") \
 		$(if $(SHAPE),--shape "$(SHAPE)")
+
+## Top every tier (or TIER) up to its stock of committed generated
+## campaigns ([pool] fresh_per_tier), free on a local AI tool. Review and
+## commit what it writes to content/campaigns/generated/.
+## Example: make stock-local BACKEND=gemini
+stock-local: runner
+	$(PYTHON) scripts/generate_campaigns.py --local --fill \
+		--tier $(or $(TIER),all) $(if $(BACKEND),--backend $(BACKEND))
 
 ## One command to play a freshly generated campaign (HUMANS ONLY: spends
 ## Azure credit). Starts db and runner, updates the database, reads the
@@ -110,10 +121,12 @@ llm-smoke:
 llm-spend:
 	$(PYTHON) scripts/llm_tools.py spend
 
-## Run the background pool refill job (HUMANS ONLY: live mode). Pass the
-## same three variables as generate-campaigns through your shell.
+## Run the background pool refill job in the foreground (HUMANS ONLY:
+## live mode). Pass the same three variables as generate-campaigns
+## through your shell. `make up` also starts it; it only generates when
+## LLM_MODE is live.
 refill:
-	LLM_MODE=live docker compose --profile llm up --build refill
+	LLM_MODE=live docker compose up --build refill
 
 ## What CI runs: lint, campaign validation, and coverage.
 check: lint validate-campaigns coverage
@@ -137,4 +150,4 @@ up:
 ## Stop and remove the Compose containers, web-dev included (plain
 ## `down` skips services in an inactive profile).
 down:
-	docker compose --profile dev --profile llm down
+	docker compose --profile dev down
