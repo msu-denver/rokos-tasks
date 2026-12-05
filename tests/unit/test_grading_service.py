@@ -75,7 +75,7 @@ def test_verdict_and_normalization_logic():
     passed = to_verdict(runner_reply())
     assert (passed.passed, passed.heading, passed.reason) == (
         True,
-        "PASS",
+        "Stage cleared.",
         None,
     )
     assert passed.kind is None
@@ -86,19 +86,21 @@ def test_verdict_and_normalization_logic():
     )
     assert (rule.passed, rule.heading, rule.reason) == (
         False,
-        "FAIL",
+        "Human hallucination detected",
         "One ball only.",
     )
     assert rule.kind == "rule"
     empty_rule = to_verdict(runner_reply(verdict="fail", reason="rule"))
-    assert empty_rule.reason == "Failed."
+    assert (
+        empty_rule.reason == "Your program did not satisfy the requirements."
+    )
 
     for reason, text in REASON_TEXT.items():
         failed = to_verdict(runner_reply(verdict="fail", reason=reason))
         assert (failed.reason, failed.kind) == (text, reason)
         assert failed.to_dict()["kind"] == reason
     unknown = to_verdict(runner_reply(verdict="fail", reason="mystery"))
-    assert unknown.reason == "Failed."
+    assert unknown.reason == "Your program did not satisfy the requirements."
 
     traceback = (
         "Traceback (most recent call last):\n"
@@ -137,7 +139,7 @@ def test_grade_sends_code_and_check_script():
     runner.grade.assert_called_once_with("print('hi')", CHECK)
     assert verdict.to_dict() == {
         "passed": True,
-        "heading": "PASS",
+        "heading": "Stage cleared.",
         "kind": None,
         "reason": None,
         "turn": 3,

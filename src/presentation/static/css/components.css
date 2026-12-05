@@ -953,7 +953,9 @@ Wide output scrolls in the body instead of widening the window.
 
 .game-verdict[hidden],
 .game-verdict-heading[hidden],
-.game-verdict-code[hidden] {
+.game-verdict-reason[hidden],
+.game-verdict-code[hidden],
+.game-verdict-screen[hidden] {
   display: none;
 }
 
@@ -977,10 +979,18 @@ Wide output scrolls in the body instead of widening the window.
 
 .game-verdict-code {
   margin: 0;
+  min-inline-size: 0;
   font-family: var(--font-mono);
   font-size: var(--text-12);
   color: var(--ink);
   white-space: pre;
+  overflow-x: auto;
+}
+
+.game-verdict-screen {
+  display: grid;
+  min-inline-size: 0;
+  gap: var(--space-1);
 }
 
 /* Python initialization failure. */

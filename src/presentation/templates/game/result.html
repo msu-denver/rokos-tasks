@@ -18,6 +18,10 @@ Author(s): Tyler Black, Richard Hall, Steph Rivera
       <li data-testid="game-dialog-line">{{ line }}</li>
     {% endfor %}
   </ol>
+  {% if result.status == "lost" %}
+    {% include "game/verdict.html" %}
+    <script type="module" src="{{ url_for('static', filename='js/submit.js') }}"></script>
+  {% endif %}
   <dl class="game-result-breakdown" data-testid="game-result-breakdown">
     {% for row in result.rows %}
       <div class="game-result-row" data-testid="game-result-row">

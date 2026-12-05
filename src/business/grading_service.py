@@ -4,7 +4,7 @@ Description: Grades a Submit (US6): checks the player's run, sends the
     code and the current stage's check script to the runner, and turns
     the runner's reply into a Verdict for the page. Lives, checkpoints,
     and score are not changed here (US7).
-Author(s): Richard Hall, Tyler Black
+Author(s): Richard Hall, Tyler Black, Steph Rivera
 """
 
 import re
@@ -14,19 +14,26 @@ from src.business.runner_client import RunnerClient
 from src.data.repositories.run_repository import RunRepository
 
 MAX_CODE_BYTES = 64 * 1024
-PASS = "PASS"
-FAIL = "FAIL"
-# Placeholder wording until the PO decides; US10 moves it to dialogue.
+PASS = "Stage cleared."
+FAIL = "Human hallucination detected"
+
 REASON_TEXT = {
-    "crashed": "Crashed.",
+    "crashed": "Your program crashed.",
     "turn_timeout": (
-        "Timed out: more than 1 second before asking for input or exiting."
+        "Your program took more than 1 second without asking "
+        "for input or finishing, and was stopped. "
+        "Check for an infinite loop."
     ),
-    "run_timeout": "Timed out: more than 10 seconds in total.",
-    "output_limit": "Printed more than 64 KB in one screen.",
-    "exited": "Exited before reading all of its input.",
+    "run_timeout": (
+        "Your program exceeded the 10-second total execution "
+        "limit and was stopped."
+    ),
+    "output_limit": (
+        "Your program printed more than 64 KB in one screen and was stopped."
+    ),
+    "exited": ("Your program exited before reading all of its input."),
 }
-UNKNOWN_REASON = "Failed."
+UNKNOWN_REASON = "Your program did not satisfy the requirements."
 # The runner's slot folder means nothing to the player; their file is
 # main.py. Only traceback location lines are rewritten, never the
 # player's own messages.
@@ -72,7 +79,11 @@ class Verdict:
     traceback: str
 
     def to_dict(self) -> dict:
-        """Return the verdict as the Submit route's JSON body."""
+        """Return the complete, unfiltered grading verdict.
+
+        Player-facing responses must use FeedbackPolicy to remove
+        restricted grading details.
+        """
         return {
             "passed": self.passed,
             "heading": self.heading,
@@ -98,7 +109,7 @@ def to_verdict(reply: dict) -> Verdict:
 
     Returns:
         The verdict: the broken rule's own text for a rule failure,
-        otherwise the placeholder text for how the program failed.
+        otherwise an explanation of how the program failed.
     """
     passed = reply.get("verdict") == "pass"
     reason = reply.get("reason")

@@ -139,12 +139,7 @@ Author(s): Tyler Black, Richard Hall, Steph Rivera
                         data-testid="game-run-send" disabled>Enter</button>
               </form>
             </section>
-            <section class="game-verdict" data-testid="game-verdict" aria-label="Verdict" hidden>
-              <h2 class="game-verdict-heading" data-testid="game-verdict-heading"></h2>
-              <p class="game-verdict-reason" data-testid="game-verdict-reason"></p>
-              <pre class="game-verdict-code" data-testid="game-verdict-traceback" hidden></pre>
-              <pre class="game-verdict-code" data-testid="game-verdict-frame" hidden></pre>
-            </section>
+            {% include "game/verdict.html" %}
           </div>
         </div>
       </section>

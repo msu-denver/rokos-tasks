@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 from src.data.models.campaign import Stage
 from src.data.models.game_run import GameRun
 from tests.conftest import requires_host_play
-from tests.e2e.support import selector, start_run, write_code
+from tests.e2e.support import PASS_LINES, selector, start_run, write_code
 
 pytestmark = pytest.mark.e2e
 
@@ -380,7 +380,7 @@ def test_run_and_submit_show_matching_screens(
         )
     )
 
-    assert _text(browser, "game-verdict-heading") == "PASS"
+    assert _text(browser, "game-verdict-heading") in PASS_LINES
     assert _text(browser, "game-verdict-frame") == run_screen
     assert not browser.find_element(
         *selector("game-run-output")
@@ -489,7 +489,7 @@ def test_run_is_disabled_during_submit(
         )
     )
 
-    assert _text(browser, "game-verdict-heading") == "PASS"
+    assert _text(browser, "game-verdict-heading") in PASS_LINES
     _assert_idle(browser)
 
 
@@ -544,7 +544,7 @@ def test_interactive_run_and_submit_match(
     assert len(replies) == 1
     verdict = replies[0]["verdict"]
     assert verdict["passed"] is True
-    assert verdict["heading"] == "PASS"
+    assert verdict["heading"] in PASS_LINES
     assert verdict["last_screen"] == run_screen
     assert replies[0]["run"]["status"] == "won"
     assert _text(browser, "game-result-heading") == "Victory"
@@ -629,7 +629,7 @@ def test_python_load_failure_preserves_submit(
         )
     )
 
-    assert _text(browser, "game-verdict-heading") == "PASS"
+    assert _text(browser, "game-verdict-heading") in PASS_LINES
     assert not browser.find_element(*selector("game-run")).is_enabled()
     assert browser.find_element(*selector("game-submit")).is_enabled()
 
@@ -735,7 +735,7 @@ def test_keys_run_and_submit_match(
     browser.find_element(*selector("game-submit")).click()
     ready.until(lambda driver: editor.get_attribute("data-stage") == "2")
 
-    assert _text(browser, "game-verdict-heading") == "PASS"
+    assert _text(browser, "game-verdict-heading") in PASS_LINES
     _assert_idle(browser)
 
     code = (
@@ -791,6 +791,6 @@ def test_keys_run_and_submit_match(
         )
     )
 
-    assert _text(browser, "game-verdict-heading") == "PASS"
+    assert _text(browser, "game-verdict-heading") in PASS_LINES
     assert _text(browser, "game-verdict-frame") == run_screen
     _assert_idle(browser)

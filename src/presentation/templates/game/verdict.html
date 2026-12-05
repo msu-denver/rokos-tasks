@@ -1,0 +1,22 @@
+{#
+File: verdict.html
+Description: Shared grading feedback panel for active stages
+    and the game-over screen.
+Author(s): Steph Rivera
+#}
+<section class="game-verdict"
+         data-testid="game-verdict"
+         {% if result and result.status == "lost" %}
+         data-final-run="{{ run_id }}"
+         {% endif %}
+         aria-label="Verdict" hidden>
+  <h2 class="game-verdict-heading" data-testid="game-verdict-heading"></h2>
+  <p class="game-verdict-reason" data-testid="game-verdict-reason"></p>
+  <p class="game-verdict-reason" data-testid="game-verdict-turn" hidden></p>
+  <pre class="game-verdict-code" data-testid="game-verdict-inputs" hidden></pre>
+  <div class="game-verdict-screen" data-testid="game-verdict-screen" hidden>
+    <p class="game-verdict-reason">Last screen:</p>
+    <pre class="game-verdict-code" data-testid="game-verdict-frame" hidden></pre>
+  </div>
+  <pre class="game-verdict-code" data-testid="game-verdict-traceback" hidden></pre>
+</section>

@@ -225,6 +225,9 @@ def submit() -> tuple[Response, int]:
     body = result.to_dict()
     body["overlord_line"] = line
 
+    if result.verdict.passed:
+        body["verdict"]["heading"] = line
+
     if result.next_stage is not None:
         body["stage_start_line"] = history.stage_start(
             result.next_stage.number

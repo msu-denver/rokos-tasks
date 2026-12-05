@@ -21,6 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from src.business.dialogue_service import DEFAULT_DIALOGUE_PATH
+from src.business.difficulty import Difficulty
 from src.business.game_service import GameService, StaleSubmitError
 from src.business.grading_service import MAX_CODE_BYTES
 from src.data.models import Checkpoint, Submission
@@ -80,7 +81,9 @@ def test_reference_passes(
     assert response.status_code == 200
     body = response.get_json()
     verdict = body["verdict"]
-    assert (verdict["passed"], verdict["heading"]) == (True, "PASS")
+    assert verdict["passed"] is True
+    assert verdict["heading"] in DIALOGUE["pass"]
+    assert verdict["heading"] == body["overlord_line"]
     assert verdict["reason"] is None
     assert body["stage"] == {
         "number": 2,
@@ -103,7 +106,7 @@ def test_broken_rule_is_named(player: FlaskClient, seeded_pong: int):
     verdict = submit(
         player, start_run(player, "medium"), TWO_BALLS
     ).get_json()["verdict"]
-    assert verdict["heading"] == "FAIL"
+    assert verdict["heading"] == "Human hallucination detected"
     assert verdict["reason"] == "The board must show exactly one ball (O)."
     assert verdict["last_screen"].count("O") == 2
 
@@ -115,7 +118,7 @@ def test_crash_shows_the_traceback(player: FlaskClient, seeded_pong: int):
     verdict = submit(player, start_run(player, "medium"), code).get_json()[
         "verdict"
     ]
-    assert verdict["reason"] == "Crashed."
+    assert verdict["reason"] == "Your program crashed."
     assert 'File "main.py", line 2' in verdict["traceback"]
     assert "/sandbox" not in verdict["traceback"]
     assert "ValueError: no ball" in verdict["traceback"]
@@ -692,3 +695,98 @@ def test_old_result_preserves_active_dialogue_history(
     second = submit(player, active_run, broken)
     assert second.status_code == 200
     assert second.get_json()["overlord_line"] != previous
+
+
+@pytest.mark.parametrize("difficulty", list(Difficulty))
+@pytest.mark.parametrize("kind", ["rule", "crashed", None])
+def test_submit_feedback_is_filtered_by_tier(
+    player: FlaskClient,
+    seeded_pong: int,
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    difficulty: Difficulty,
+    kind: str | None,
+) -> None:
+    """US10 AC2/AC4: HTTP responses contain only permitted feedback."""
+    run_id = start_run(player, "medium")
+    run = db_session.get_one(GameRun, run_id)
+    run.difficulty = difficulty.value
+    run.lives = difficulty.starting_lives
+    db_session.commit()
+
+    reply = {
+        "verdict": "pass" if kind is None else "fail",
+        "reason": kind,
+        "rule": "The board must show exactly one ball (O).",
+        "turn": 3,
+        "inputs": ["private-input-123"],
+        "last_screen": "private-screen-456",
+        "traceback": "Example traceback",
+    }
+
+    def grade(self: object, code: str, check_script: str) -> dict:
+        """Return deterministic grading details for policy testing."""
+        return reply
+
+    monkeypatch.setattr(
+        "src.business.runner_client.RunnerClient.grade",
+        grade,
+    )
+
+    response = player.post(
+        "/game/submit",
+        json={
+            "run_id": run_id,
+            "stage": 1,
+            "code": STAGE_1,
+            "difficulty": "beginner",
+        },
+    )
+
+    assert response.status_code == 200
+
+    body = response.get_json()
+    verdict = body["verdict"]
+
+    base_fields = {"passed", "heading", "kind", "reason"}
+    detail_fields = {
+        "turn",
+        "inputs",
+        "last_screen",
+        "traceback",
+    }
+
+    assert verdict["kind"] == kind
+    assert verdict["passed"] is (kind is None)
+    if kind is None:
+        assert verdict["heading"] in DIALOGUE["pass"]
+        assert verdict["heading"] == body["overlord_line"]
+    else:
+        assert verdict["heading"] == "Human hallucination detected"
+
+    if difficulty.value in ("beginner", "easy", "medium"):
+        assert set(verdict) == base_fields | detail_fields
+        assert verdict["turn"] == 3
+        assert verdict["inputs"] == ["private-input-123"]
+        assert verdict["last_screen"] == "private-screen-456"
+        assert verdict["traceback"] == "Example traceback"
+    elif kind is None:
+        assert set(verdict) == base_fields
+    elif kind == "crashed":
+        assert set(verdict) == base_fields | {"traceback"}
+        assert verdict["traceback"] == "Example traceback"
+    else:
+        assert set(verdict) == base_fields
+
+    if difficulty.value in ("hard", "expert", "impossible"):
+        raw = response.get_data(as_text=True)
+        assert "private-input-123" not in raw
+        assert "private-screen-456" not in raw
+
+    submission = db_session.scalars(
+        select(Submission).where(Submission.run_id == run_id)
+    ).one()
+
+    assert submission.passed is (kind is None)
+    assert submission.failure_kind == kind
+    assert submission.failed_turn == (None if kind is None else 3)
