@@ -65,6 +65,25 @@ NOTHING_ACCEPTED = 2
 ALL_TIERS = "all"
 # With --fill, the most attempts per campaign still needed in a tier.
 FILL_ATTEMPTS_PER_CAMPAIGN = 3
+# Exit code when --fill ran out of attempts with a tier still short.
+TIERS_STILL_SHORT = 3
+SEED_FOLDER_REFUSED = (
+    "Stopped: --out can't be the hand-written seed folder; generated "
+    "campaigns only ever play in the runner."
+)
+
+
+class SeedFolderError(Exception):
+    """A generated campaign would land in the trusted seed folder."""
+
+
+def in_seed_folder(path: Path) -> bool:
+    """Return True if ``path``, links followed, is in the seed folder."""
+    seed = SEED_DIR.resolve()
+    target = path.resolve()
+    return target == seed or seed in target.parents
+
+
 # Live runs record every call in the database, so it must be up first.
 DATABASE_DOWN = (
     "The database isn't reachable, so spending can't be checked or "
@@ -151,7 +170,12 @@ def save(result: GenerationResult, out_dir: Path) -> Path:
     slug = campaign_slug(result.campaign, result.topic)
     path = out_dir / f"{slug}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(result.campaign, indent=2) + "\n")
+    # The tier folder itself could be a link into the seed folder.
+    if in_seed_folder(path):
+        raise SeedFolderError(str(path))
+    path.write_text(
+        json.dumps(result.campaign, indent=2) + "\n", encoding="utf-8"
+    )
     return path
 
 
@@ -207,13 +231,8 @@ def print_spend(mode: str) -> None:
 def main(argv: list[str]) -> int:
     """Generate the campaigns asked for; return an exit code."""
     args = parse_args(argv)
-    out = args.out.resolve()
-    if out == SEED_DIR.resolve() or SEED_DIR.resolve() in out.parents:
-        print(
-            "Stopped: --out can't be the hand-written seed folder; "
-            "generated campaigns only ever play in the runner.",
-            file=sys.stderr,
-        )
+    if in_seed_folder(args.out):
+        print(SEED_FOLDER_REFUSED, file=sys.stderr)
         return 1
     mode = "command" if args.local or args.backend else llm_mode()
     db.init(os.getenv("DATABASE_URL", DEFAULT_DATABASE_URL))
@@ -221,6 +240,7 @@ def main(argv: list[str]) -> int:
         RunnerClient(transport=ComposeExecRunnerTransport())
     )
     accepted = attempted = 0
+    short: list[str] = []
     try:
         settings = load_generation_settings()
         factory = CampaignFactory(
@@ -231,10 +251,18 @@ def main(argv: list[str]) -> int:
             TopicPicker(),
             settings,
         )
-        for tier, wanted, attempts in plan_runs(args, settings.fresh_per_tier):
+        target = settings.fresh_per_tier
+        for tier, wanted, attempts in plan_runs(args, target):
             made = 0
             for _ in range(attempts):
-                if made == wanted:
+                # --fill counts files, so a duplicate (same file) doesn't
+                # fill the tier; otherwise count acceptances.
+                done = (
+                    existing(args.out, tier) >= target
+                    if args.fill
+                    else made == wanted
+                )
+                if done:
                     break
                 result = factory.generate(tier, args.shape)
                 path = save(result, args.out) if result.accepted else None
@@ -242,6 +270,12 @@ def main(argv: list[str]) -> int:
                 attempted += 1
                 report(result, path)
             accepted += made
+            have = existing(args.out, tier)
+            if args.fill and have < target:
+                short.append(f"{tier.value} ({have} of {target})")
+    except SeedFolderError:
+        print(SEED_FOLDER_REFUSED, file=sys.stderr)
+        return 1
     except (
         BudgetExceededError,
         ConfigError,
@@ -262,7 +296,12 @@ def main(argv: list[str]) -> int:
     print(f"{accepted} of {attempted} accepted.")
     # Nothing accepted is a failure, so a make target stops here instead
     # of going on to play a pool with nothing new in it.
-    return 0 if accepted else NOTHING_ACCEPTED
+    if not accepted:
+        return NOTHING_ACCEPTED
+    if short:
+        print(f"Still short: {', '.join(short)}. Run it again.")
+        return TIERS_STILL_SHORT
+    return 0
 
 
 if __name__ == "__main__":  # pragma: no cover - thin CLI entrypoint

@@ -133,6 +133,64 @@ def test_fill_gives_up_after_its_attempts(
     assert f"0 of {attempts} accepted." in output
 
 
+def test_fill_that_stays_short_fails(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Some accepted but the tier still short is a failure, not success."""
+    stock(tmp_path, "beginner", 1)
+    attempts = 2 * generate_campaigns.FILL_ATTEMPTS_PER_CAMPAIGN
+    accepted = GenerationResult(Difficulty.BEGINNER, "Dice", CAMPAIGN)
+    rejected = GenerationResult(
+        Difficulty.BEGINNER, "Thermostat", rejection="too weak"
+    )
+    args = ["--tier", "beginner", "--fill", "--out", str(tmp_path)]
+
+    code, output = run_main(
+        args,
+        ScriptedGenerator([accepted] + [rejected] * (attempts - 1)),
+        capsys,
+    )
+
+    assert code == generate_campaigns.TIERS_STILL_SHORT
+    assert "Still short: beginner (2 of 3)" in output
+
+
+def test_fill_counts_files_not_acceptances(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A duplicate overwrites its file, so it doesn't fill the tier."""
+    stock(tmp_path, "beginner", 1)
+    same = GenerationResult(Difficulty.BEGINNER, "Dice", CAMPAIGN)
+    other = GenerationResult(
+        Difficulty.BEGINNER, "Dice", {**CAMPAIGN, "title": "Other"}
+    )
+    args = ["--tier", "beginner", "--fill", "--out", str(tmp_path)]
+
+    code, _ = run_main(args, ScriptedGenerator([same, same, other]), capsys)
+
+    assert code == 0
+    assert len(list((tmp_path / "beginner").glob("*.json"))) == 3
+
+
+def test_generate_refuses_a_tier_folder_linked_into_seeds(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The final file's real location is checked, not just --out."""
+    (tmp_path / "beginner").symlink_to(
+        generate_campaigns.SEED_DIR / "beginner"
+    )
+    accepted = GenerationResult(Difficulty.BEGINNER, "Dice", CAMPAIGN)
+    args = ["--tier", "beginner", "--out", str(tmp_path)]
+
+    code, output = run_main(args, ScriptedGenerator([accepted]), capsys)
+
+    assert code == 1
+    assert "can't be the hand-written seed folder" in output
+    assert not list(
+        (generate_campaigns.SEED_DIR / "beginner").glob("gen-*.json")
+    )
+
+
 def test_fill_all_with_full_stock_does_nothing(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

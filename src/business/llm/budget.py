@@ -11,15 +11,18 @@ Author(s): Tyler Black
 
 from __future__ import annotations
 
-import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from decimal import ROUND_CEILING, Decimal
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from src.data.models.llm_usage import LlmUsageRecord
     from src.data.repositories.llm_usage_repository import LlmUsageRepository
+
+# The ledger stores costs to the micro-dollar (Numeric(12, 6)).
+MICRO_DOLLARS_PER_DOLLAR = Decimal(1_000_000)
 
 
 @dataclass(frozen=True)
@@ -93,14 +96,17 @@ class BudgetLedger:
         cached_rate = price.cached_input_per_million
         if cached_rate is None:
             cached_rate = price.input_per_million
+        # Exact decimals from the configured rates, then one ceiling.
         micro_dollars = (
             (usage.tokens_in - usage.cached_tokens_in)
-            * price.input_per_million
-            + usage.cached_tokens_in * cached_rate
-            + usage.tokens_out * price.output_per_million
+            * Decimal(str(price.input_per_million))
+            + usage.cached_tokens_in * Decimal(str(cached_rate))
+            + usage.tokens_out * Decimal(str(price.output_per_million))
         )
-        # round() first drops float noise (201.00000000003 -> 201.0).
-        return math.ceil(round(micro_dollars, 6)) / 1_000_000
+        return float(
+            micro_dollars.to_integral_value(rounding=ROUND_CEILING)
+            / MICRO_DOLLARS_PER_DOLLAR
+        )
 
     def remaining(self) -> tuple[float, float]:
         """Return nonnegative total and daily USD balances, respectively."""

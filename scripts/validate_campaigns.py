@@ -6,6 +6,7 @@ Description: Validates every committed campaign JSON file (hand-written
 Author(s): Tyler Black
 """
 
+import json
 import sys
 from pathlib import Path
 
@@ -70,7 +71,16 @@ def stock_problems(generated_dir: Path, target: int) -> list[str]:
     """
     problems = []
     for tier in Difficulty:
-        count = len(list((generated_dir / tier.value).glob("*.json")))
+        count = 0
+        for path in sorted((generated_dir / tier.value).glob("*.json")):
+            declared = declared_tier(path)
+            if declared == tier.value:
+                count += 1
+            elif declared is not None:
+                problems.append(
+                    f"[{path}] declares difficulty {declared!r} but is in "
+                    f"the {tier.value} folder; it would stock the wrong tier."
+                )
         if count < target:
             problems.append(
                 f"[{generated_dir / tier.value}] {count} generated "
@@ -79,6 +89,16 @@ def stock_problems(generated_dir: Path, target: int) -> list[str]:
                 "section 7)."
             )
     return problems
+
+
+def declared_tier(path: Path) -> str | None:
+    """Return the difficulty a campaign file declares, if it reads."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None  # validate_file reports the broken file itself.
+    difficulty = data.get("difficulty") if isinstance(data, dict) else None
+    return difficulty if isinstance(difficulty, str) else None
 
 
 def validate_all_campaigns(

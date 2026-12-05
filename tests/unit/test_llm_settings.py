@@ -86,18 +86,26 @@ def test_llm_env_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.parametrize(
-    ("system", "expected"),
+    ("system", "line", "expected"),
     [
-        ("posix", ["C:Toolscodex.exe", "exec"]),
-        ("nt", ["C:\\Tools\\codex.exe", "exec"]),
+        ("posix", "C:\\Tools\\codex.exe exec", ["C:Toolscodex.exe", "exec"]),
+        ("nt", "C:\\Tools\\codex.exe exec", ["C:\\Tools\\codex.exe", "exec"]),
+        (
+            "nt",
+            '"C:\\Program Files\\codex.exe" --label "two words"',
+            ["C:\\Program Files\\codex.exe", "--label", "two words"],
+        ),
     ],
 )
-def test_command_override_keeps_windows_paths(
-    monkeypatch: pytest.MonkeyPatch, system: str, expected: list[str]
+def test_command_override_follows_the_os(
+    monkeypatch: pytest.MonkeyPatch,
+    system: str,
+    line: str,
+    expected: list[str],
 ) -> None:
-    """On Windows, LLM_COMMAND keeps the backslashes in a path."""
+    """On Windows, LLM_COMMAND keeps backslashes and drops path quotes."""
     monkeypatch.setattr(settings.os, "name", system)
-    monkeypatch.setenv("LLM_COMMAND", "C:\\Tools\\codex.exe exec")
+    monkeypatch.setenv("LLM_COMMAND", line)
     assert settings.load_llm_settings().command == expected
 
 

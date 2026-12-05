@@ -198,6 +198,20 @@ def _command_roles(table: Any, where: str) -> dict[str, CommandRole]:
     }
 
 
+def _split_command(line: str) -> list[str]:
+    """Split a shell-style command line the way this OS's shell would.
+
+    On Windows, backslashes in paths are kept, and the quotes around a
+    path with spaces (a program under Program Files) are removed.
+    """
+    if os.name != "nt":
+        return shlex.split(line)
+    return [
+        part[1:-1] if len(part) > 1 and part[0] == part[-1] == '"' else part
+        for part in shlex.split(line, posix=False)
+    ]
+
+
 def _command(table: dict[str, Any], backend: str | None) -> CommandSettings:
     """Return the local command for ``backend``.
 
@@ -207,8 +221,7 @@ def _command(table: dict[str, Any], backend: str | None) -> CommandSettings:
     timeout = float(table.get("timeout_seconds", 600))
     override = os.getenv("LLM_COMMAND")
     if override:
-        # Windows paths keep their backslashes under non-POSIX rules.
-        argv = shlex.split(override, posix=os.name != "nt")
+        argv = _split_command(override)
         return CommandSettings(CUSTOM_BACKEND, argv, timeout, {}, ())
     where = f"{LLM_CONFIG} [command]"
     name = (

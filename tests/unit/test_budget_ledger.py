@@ -162,7 +162,7 @@ def test_cost_rounds_up_to_the_stored_micro_dollar(
     """A stored cost (6 decimals) is never below the real cost."""
     ledger = BudgetLedger(
         cast(LlmUsageRepository, repository),
-        {"nano": ModelPrice(0.2, 1.25)},
+        {"nano": ModelPrice(0.2, 1.25), "odd": ModelPrice(0.2, 1.0000001)},
         total_cap_usd=10.0,
         daily_cap_usd=3.0,
         clock=lambda: NOW,
@@ -170,6 +170,8 @@ def test_cost_rounds_up_to_the_stored_micro_dollar(
     usage = Usage("nano", tokens_in=0, tokens_out=tokens_out)
 
     assert ledger.cost_of(usage) == expected
+    # A rate just above a whole micro-dollar still rounds up.
+    assert ledger.cost_of(Usage("odd", tokens_in=0, tokens_out=1)) == 2e-6
 
 
 def test_unknown_model(

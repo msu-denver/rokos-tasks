@@ -2,8 +2,8 @@
 File: campaign_selector.py
 Description: Chooses a validated campaign based on a player's run history,
     preferring campaigns the Overlord generated over hand-written seeds.
-    Campaigns are shared between players, and each player gets them in a
-    random order, so two players never walk the pool in the same sequence.
+    Campaigns are shared between players, and each player gets them in
+    their own random order rather than the pool's order.
 Author(s): Tyler Black
 """
 

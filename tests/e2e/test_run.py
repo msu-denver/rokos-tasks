@@ -887,3 +887,39 @@ def test_failed_python_start_names_the_cdn(
     assert "cdn.jsdelivr.net" in _text(browser, "game-run-load-error")
     assert _text(browser, "game-run") == "Python unavailable"
     assert browser.find_element(*selector("game-submit")).is_enabled()
+
+
+@pytest.mark.e2e
+def test_failed_python_start_is_retried(
+    browser: webdriver.Chrome,
+    live_server: str,
+    db_session: Session,
+    seeded_beginner: int,
+    app: Flask,
+) -> None:
+    """US5: a Python start that fails once is retried and then works.
+
+    Purpose: prove the retry really happens: the first start's downloads
+    fail, the second's succeed.
+    Expected: Run becomes available and no load error shows.
+    """
+    worker = WORKER_SOURCE.read_text().replace(
+        "loadPyodide({indexURL: PYODIDE_BASE})",
+        "loadPyodide({indexURL: attempt === 1 "
+        '? "http://127.0.0.1:9/pyodide/" : PYODIDE_BASE})',
+    )
+    assert "attempt === 1" in worker
+
+    @app.before_request
+    def flaky_files() -> Response | None:
+        """Serve a worker whose first Python start can't download."""
+        if request.path == "/static/js/pyodide_worker.js":
+            return Response(worker, mimetype="text/javascript")
+        return None
+
+    start_run(browser, live_server, db_session, "beginner")
+
+    _wait_for_python(browser)
+    assert not browser.find_element(
+        *selector("game-run-load-error")
+    ).is_displayed()

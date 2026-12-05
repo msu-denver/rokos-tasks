@@ -41,6 +41,14 @@ services:
     networks:
       - default
       - sandbox
+    # Healthy once the entrypoint has migrated, seeded the committed
+    # campaigns, and started serving (the refill job waits for this).
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 600s
 
   # `make dev`: Flask with auto-reload. It joins the sandbox network like
   # `web` so Submit can grade. Only started with `--profile dev`.
@@ -84,10 +92,15 @@ services:
     restart: on-failure
     volumes:
       - ./config:/app/config:ro
+    # It waits for web to be healthy: web's entrypoint has then migrated
+    # and loaded the committed stock, so the first pass never pays for a
+    # campaign that is already in a file.
     depends_on:
       db:
         condition: service_healthy
       runner:
+        condition: service_healthy
+      web:
         condition: service_healthy
     environment:
       DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://rokos:rokos@db:5432/rokos_tasks}

@@ -31,7 +31,8 @@ for common problems.
   campaign they haven't started yet: generated ones first, then hand-written
   seeds (seeds only fill gaps). Once they've played everything, they get a
   random one of the campaigns they started longest ago. So one player might
-  get A, B, C and another C, D, A; nobody walks the pool in the same order.
+  get A, B, C and another C, D, A: each player's order is drawn at random,
+  not taken from the pool.
 - **Every tier keeps 3 campaigns in stock** (`[pool] fresh_per_tier` in
   `config/generation.toml`). Because campaigns are shared, "in stock" means
   generated campaigns that **even the busiest player** hasn't started yet, so

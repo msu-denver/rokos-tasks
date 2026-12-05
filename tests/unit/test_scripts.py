@@ -76,7 +76,9 @@ class TestValidateCampaignsScript:
         for tier, count in (("beginner", 3), ("easy", 1)):
             (tmp_path / tier).mkdir()
             for number in range(count):
-                (tmp_path / tier / f"gen-{number}.json").write_text("{}")
+                (tmp_path / tier / f"gen-{number}.json").write_text(
+                    json.dumps({"difficulty": tier})
+                )
 
         problems = validate_campaigns.stock_problems(tmp_path, 3)
 
@@ -84,6 +86,23 @@ class TestValidateCampaignsScript:
         assert "1 generated campaign(s)" in problems[0]
         assert "make stock-local TIER=easy" in problems[0]
         assert all("beginner" not in problem for problem in problems)
+
+    def test_stock_counts_only_the_folders_own_tier(
+        self, tmp_path: Path
+    ) -> None:
+        """Beginner campaigns in the Hard folder don't stock Hard."""
+        (tmp_path / "hard").mkdir()
+        for number in range(3):
+            (tmp_path / "hard" / f"gen-{number}.json").write_text(
+                json.dumps({"difficulty": "beginner"})
+            )
+        (tmp_path / "hard" / "broken.json").write_text("{not json")
+
+        problems = validate_campaigns.stock_problems(tmp_path, 3)
+        hard = [problem for problem in problems if "hard" in problem]
+
+        assert sum("declares difficulty 'beginner'" in p for p in hard) == 3
+        assert any("0 generated campaign(s)" in p for p in hard)
 
     def test_short_stock_fails_the_full_run(
         self, capsys: pytest.CaptureFixture[str]

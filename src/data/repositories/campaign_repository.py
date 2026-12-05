@@ -151,9 +151,9 @@ class CampaignRepository(BaseRepository[Campaign]):
             Campaign.status == "validated",
             Campaign.source == GENERATED_SOURCE,
         )
-        total = self._session.execute(
-            select(func.count(Campaign.id)).where(*in_tier)
-        ).scalar_one()
+        total = (
+            select(func.count(Campaign.id)).where(*in_tier).scalar_subquery()
+        )
         per_player = (
             select(func.count(func.distinct(GameRun.campaign_id)).label("n"))
             .join(Campaign, Campaign.id == GameRun.campaign_id)
@@ -161,10 +161,11 @@ class CampaignRepository(BaseRepository[Campaign]):
             .group_by(GameRun.user_id)
             .subquery()
         )
-        most_played = self._session.execute(
-            select(func.max(per_player.c.n))
-        ).scalar_one()
-        return total - (most_played or 0)
+        most_played = select(
+            func.coalesce(func.max(per_player.c.n), 0)
+        ).scalar_subquery()
+        # One statement, so both counts come from the same snapshot.
+        return self._session.execute(select(total - most_played)).scalar_one()
 
     def recent_slugs(self, difficulty: str, limit: int) -> list[str]:
         """Return up to limit slugs in the tier, newest first."""

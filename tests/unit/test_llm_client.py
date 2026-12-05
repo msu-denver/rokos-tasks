@@ -385,17 +385,22 @@ def test_command_nonzero_exit(stderr: str | None) -> None:
 
 
 @pytest.mark.parametrize(
-    "error",
-    [subprocess.TimeoutExpired("fake-command", 9), OSError("unavailable")],
+    ("error", "message"),
+    [
+        (
+            subprocess.TimeoutExpired(["fake-command", "--token=x1y2z3"], 9),
+            "'fake-command' took longer than 9 seconds",
+        ),
+        (OSError("unavailable"), "'fake-command' couldn't start"),
+    ],
 )
-def test_command_could_not_run(error: Exception) -> None:
-    """Wrap command startup failures and timeouts as infrastructure errors."""
-    with pytest.raises(
-        LlmUnavailableError, match="the dry-run command failed"
-    ) as caught:
+def test_command_could_not_run(error: Exception, message: str) -> None:
+    """Wrap startup failures and timeouts, naming only the program."""
+    with pytest.raises(LlmUnavailableError, match=message) as caught:
         CommandLlmClient(
             ["fake-command"], 9, run=Mock(side_effect=error)
         ).complete(REQUEST)
+    assert "x1y2z3" not in str(caught.value)
     assert caught.value.__cause__ is error
 
 
@@ -801,26 +806,52 @@ def test_command_not_installed() -> None:
         client.complete(REQUEST)
 
 
-def test_command_never_sees_the_azure_key() -> None:
-    """Live-only variables stay out of the tool's environment and errors."""
+def test_command_never_sees_the_apps_secrets() -> None:
+    """Azure and app secrets stay out of the tool's env and its errors."""
     environ = {
         "PATH": "/bin",
+        "HOME": "/home/player",
         "AZURE_OPENAI_API_KEY": DUMMY_KEY,
         "AZURE_OPENAI_ENDPOINT": ENDPOINT,
+        "azure_other": "lower-case-azure",
         "CONFIRM_LIVE": "yes",
+        "SECRET_KEY": "flask-secret-value",
+        "DATABASE_URL": "postgresql://rokos:db-password@db/rokos",
     }
     seen: dict[str, Any] = {}
 
     def run(argv: list[str], **options: Any) -> subprocess.CompletedProcess:
         seen.update(options["env"])
         return subprocess.CompletedProcess(
-            argv, 1, "", f"bad request using {DUMMY_KEY}"
+            argv, 1, "", f"bad request using {DUMMY_KEY} flask-secret-value"
         )
 
     client = CommandLlmClient(["tool"], 9, run=run, environ=environ)
     with pytest.raises(LlmUnavailableError) as raised:
         client.complete(REQUEST)
 
-    assert seen == {"PATH": "/bin"}
+    assert seen == {"PATH": "/bin", "HOME": "/home/player"}
     assert DUMMY_KEY not in str(raised.value)
+    assert "flask-secret-value" not in str(raised.value)
     assert "[secret]" in str(raised.value)
+
+
+def test_wrapped_error_is_redacted(llm_settings: LlmSettings) -> None:
+    """A tool's own error text never repeats a withheld secret."""
+
+    def run(argv: list[str], **_: Any) -> subprocess.CompletedProcess:
+        wrapper = {"result": "auth failed for flask-secret-value"}
+        return subprocess.CompletedProcess(argv, 0, json.dumps(wrapper), "")
+
+    settings = _backend_settings(
+        llm_settings, reply_fields=("structured_output",)
+    )
+    client = CommandLlmClient(
+        ["tool"],
+        9,
+        run=run,
+        settings=settings,
+        environ={"SECRET_KEY": "flask-secret-value"},
+    )
+    with pytest.raises(LlmReplyError, match=r"auth failed for \[secret\]"):
+        client.complete(REQUEST)

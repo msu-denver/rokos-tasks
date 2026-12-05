@@ -38,12 +38,25 @@ V1_PATH = "/openai/v1"
 ERROR_SNIPPET = 300
 # The value CONFIRM_LIVE must hold before anything calls Azure.
 LIVE_CONFIRMATION = "yes"
-# Never handed to a local command: it runs a third-party AI tool.
-LIVE_ONLY_VARIABLES = (
-    "AZURE_OPENAI_API_KEY",
-    "AZURE_OPENAI_ENDPOINT",
+# Never handed to a local command (it runs a third-party AI tool): the
+# Azure settings and this app's own secrets. Everything else stays, since
+# each tool needs its own sign-in, home folder, and proxy settings.
+WITHHELD_VARIABLES = (
     "CONFIRM_LIVE",
+    "SECRET_KEY",
+    "DATABASE_URL",
+    "TEST_DATABASE_URL",
+    "POSTGRES_PASSWORD",
 )
+WITHHELD_PREFIXES = ("AZURE_",)
+
+
+def _withheld(name: str) -> bool:
+    """Return True if a variable must not reach a local command."""
+    upper = name.upper()
+    return upper in WITHHELD_VARIABLES or upper.startswith(WITHHELD_PREFIXES)
+
+
 # Every token is at least one byte, so a prompt's UTF-8 size is a true
 # upper bound on its input tokens; this covers the chat formatting around it.
 MESSAGE_OVERHEAD_TOKENS = 100
@@ -358,7 +371,8 @@ class CommandLlmClient:
         same model per job as live mode would. ``which`` finds the
         program on PATH, so a Windows ``.cmd`` or ``.exe`` launcher works.
         The command gets ``environ`` (this process's environment by
-        default) without the Azure key, endpoint, or live confirmation.
+        default) without the Azure settings or this app's secrets, and
+        their values are redacted from any error it causes.
         """
         self._argv = argv
         self._timeout = timeout
@@ -366,15 +380,19 @@ class CommandLlmClient:
         self._settings = settings
         self._which = which
         environ = os.environ if environ is None else environ
-        self._secrets = [
-            environ[name]
-            for name in LIVE_ONLY_VARIABLES
-            if environ.get(name, "").strip()
-        ]
+        self._secrets = sorted(
+            {
+                value
+                for name, value in environ.items()
+                if _withheld(name) and len(value.strip()) > 3
+            },
+            key=len,
+            reverse=True,
+        )
         self._environ = {
             name: value
             for name, value in environ.items()
-            if name not in LIVE_ONLY_VARIABLES
+            if not _withheld(name)
         }
 
     def complete(self, request: LlmRequest) -> LlmReply:
@@ -446,11 +464,19 @@ class CommandLlmClient:
                     return parse_json_reply(value)
                 except LlmReplyError:
                     continue
-        detail = wrapper.get("result") or wrapper.get("error") or ""
+        detail = self._redact(
+            str(wrapper.get("result") or wrapper.get("error") or "")
+        )
         raise LlmReplyError(
             f"the command's reply had none of {', '.join(fields)}"
-            + (f": {str(detail)[:ERROR_SNIPPET]}" if detail else "")
+            + (f": {detail[:ERROR_SNIPPET]}" if detail else "")
         )
+
+    def _redact(self, text: str) -> str:
+        """Return ``text`` with every withheld secret's value removed."""
+        for secret in self._secrets:
+            text = text.replace(secret, "[secret]")
+        return text
 
     def _role_values(self, role: str) -> dict[str, str]:
         """Return the job's ``{model}`` and ``{effort}``, if known."""
@@ -493,15 +519,20 @@ class CommandLlmClient:
                 "or pick another tool with BACKEND=codex|claude|gemini "
                 "(HOW_TO_CONFIG.md section 7)"
             ) from error
-        except (OSError, subprocess.TimeoutExpired) as error:
+        except subprocess.TimeoutExpired as error:
+            # Name only the program: the full command line can hold values.
             raise LlmUnavailableError(
-                f"the dry-run command failed: {error}"
+                f"{argv[0]!r} took longer than {self._timeout:g} seconds "
+                "(raise [command] timeout_seconds in config/llm.toml)"
+            ) from error
+        except OSError as error:
+            raise LlmUnavailableError(
+                f"{argv[0]!r} couldn't start: "
+                f"{self._redact(error.strerror or str(error))}"
             ) from error
         if completed.returncode != 0:
-            tail = completed.stderr or completed.stdout or ""
             # Redact before cutting, so no piece of a secret survives.
-            for secret in self._secrets:
-                tail = tail.replace(secret, "[secret]")
+            tail = self._redact(completed.stderr or completed.stdout or "")
             tail = tail[-ERROR_SNIPPET:]
             raise LlmUnavailableError(
                 f"the dry-run command exited {completed.returncode}: {tail}"
