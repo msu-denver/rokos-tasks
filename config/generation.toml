@@ -76,7 +76,7 @@ topics = [
 input_styles = ["none", "lines", "keys"]
 new_lines_per_stage = 20
 rules_per_stage = "2 to 3"
-prompt_words = 80
+prompt_words = 95
 first_stage_styles = ["lines"]
 guidance = """
 Every stage needs a small decision, or two pieces of state that affect each
