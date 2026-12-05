@@ -49,6 +49,8 @@ WITHHELD_VARIABLES = (
     "POSTGRES_PASSWORD",
 )
 WITHHELD_PREFIXES = ("AZURE_",)
+# Withheld but not secret: its value ("yes") is redacted from nothing.
+NOT_SECRET = "CONFIRM_LIVE"
 
 
 def _withheld(name: str) -> bool:
@@ -384,7 +386,10 @@ class CommandLlmClient:
             {
                 value
                 for name, value in environ.items()
-                if _withheld(name) and len(value.strip()) > 3
+                # Any length: a short password is still a password.
+                if _withheld(name)
+                and name.upper() != NOT_SECRET
+                and value.strip()
             },
             key=len,
             reverse=True,
@@ -519,12 +524,13 @@ class CommandLlmClient:
                 "or pick another tool with BACKEND=codex|claude|gemini "
                 "(HOW_TO_CONFIG.md section 7)"
             ) from error
-        except subprocess.TimeoutExpired as error:
+        except subprocess.TimeoutExpired:
             # Name only the program: the full command line can hold values.
+            # "from None": the timeout's own text repeats the command.
             raise LlmUnavailableError(
                 f"{argv[0]!r} took longer than {self._timeout:g} seconds "
                 "(raise [command] timeout_seconds in config/llm.toml)"
-            ) from error
+            ) from None
         except OSError as error:
             raise LlmUnavailableError(
                 f"{argv[0]!r} couldn't start: "

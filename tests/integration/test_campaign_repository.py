@@ -7,7 +7,7 @@ Author(s): Tyler Black, Steph Rivera
 import hashlib
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import event, func, select
 from sqlalchemy.orm import Session
 
 from src.business.difficulty import Difficulty
@@ -311,9 +311,23 @@ class TestCampaignRepository:
             )
         db_session.flush()
 
+        # One statement, so the total and the plays are one snapshot.
+        statements: list[str] = []
+
+        def record(*args: object) -> None:
+            statements.append(str(args[2]))
+
+        engine = db_session.get_bind()
+        event.listen(engine, "before_cursor_execute", record)
+        try:
+            in_stock = repo.count_in_stock("beginner")
+        finally:
+            event.remove(engine, "before_cursor_execute", record)
+
         # The busiest player started two different campaigns (one twice),
         # so one is left in stock; seeds and other tiers don't count.
-        assert repo.count_in_stock("beginner") == 1
+        assert in_stock == 1
+        assert len(statements) == 1
         assert repo.count_in_stock("medium") == 1
         assert repo.count_in_stock("impossible") == 0
 

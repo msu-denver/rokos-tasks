@@ -6,7 +6,6 @@ Description: Validates every committed campaign JSON file (hand-written
 Author(s): Tyler Black
 """
 
-import json
 import sys
 from pathlib import Path
 
@@ -21,6 +20,7 @@ from src.business.campaigns.check_runner import (  # noqa: E402
 from src.business.campaigns.runner_player import (  # noqa: E402
     RunnerCheckPlayer,
 )
+from src.business.campaigns.stock import tier_stock  # noqa: E402
 from src.business.campaigns.validator import CampaignValidator  # noqa: E402
 from src.business.difficulty import Difficulty  # noqa: E402
 from src.business.llm.settings import (  # noqa: E402
@@ -71,34 +71,20 @@ def stock_problems(generated_dir: Path, target: int) -> list[str]:
     """
     problems = []
     for tier in Difficulty:
-        count = 0
-        for path in sorted((generated_dir / tier.value).glob("*.json")):
-            declared = declared_tier(path)
-            if declared == tier.value:
-                count += 1
-            elif declared is not None:
-                problems.append(
-                    f"[{path}] declares difficulty {declared!r} but is in "
-                    f"the {tier.value} folder; it would stock the wrong tier."
-                )
-        if count < target:
+        stock = tier_stock(generated_dir, tier)
+        problems.extend(
+            f"[{path}] declares difficulty {declared!r} but is in the "
+            f"{tier.value} folder; it would stock the wrong tier."
+            for path, declared in stock.misfiled
+        )
+        if stock.count < target:
             problems.append(
-                f"[{generated_dir / tier.value}] {count} generated "
+                f"[{generated_dir / tier.value}] {stock.count} generated "
                 f"campaign(s); every tier keeps at least {target} in stock. "
                 f"Run `make stock-local TIER={tier.value}` (HOW_TO_CONFIG.md "
                 "section 7)."
             )
     return problems
-
-
-def declared_tier(path: Path) -> str | None:
-    """Return the difficulty a campaign file declares, if it reads."""
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None  # validate_file reports the broken file itself.
-    difficulty = data.get("difficulty") if isinstance(data, dict) else None
-    return difficulty if isinstance(difficulty, str) else None
 
 
 def validate_all_campaigns(

@@ -95,6 +95,11 @@ def test_llm_env_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
             '"C:\\Program Files\\codex.exe" --label "two words"',
             ["C:\\Program Files\\codex.exe", "--label", "two words"],
         ),
+        (
+            "nt",
+            'tool --label="two words" "" say\\"hi "C:\\dir\\\\" end',
+            ["tool", "--label=two words", "", 'say"hi', "C:\\dir\\", "end"],
+        ),
     ],
 )
 def test_command_override_follows_the_os(

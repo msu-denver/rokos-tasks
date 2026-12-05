@@ -8,6 +8,7 @@ import hashlib
 import io
 import json
 import subprocess
+import traceback
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -401,7 +402,9 @@ def test_command_could_not_run(error: Exception, message: str) -> None:
             ["fake-command"], 9, run=Mock(side_effect=error)
         ).complete(REQUEST)
     assert "x1y2z3" not in str(caught.value)
-    assert caught.value.__cause__ is error
+    # A timeout's own text repeats the command line, so it's dropped.
+    timed_out = isinstance(error, subprocess.TimeoutExpired)
+    assert caught.value.__cause__ is (None if timed_out else error)
 
 
 def test_empty_command_stdout() -> None:
@@ -834,6 +837,40 @@ def test_command_never_sees_the_apps_secrets() -> None:
     assert DUMMY_KEY not in str(raised.value)
     assert "flask-secret-value" not in str(raised.value)
     assert "[secret]" in str(raised.value)
+
+
+def test_short_secret_is_still_redacted() -> None:
+    """A withheld password of any length never shows in an error."""
+
+    def run(argv: list[str], **_: Any) -> subprocess.CompletedProcess:
+        return subprocess.CompletedProcess(argv, 1, "", "login pw=Qz9 failed")
+
+    client = CommandLlmClient(
+        ["tool"],
+        9,
+        run=run,
+        environ={"POSTGRES_PASSWORD": "Qz9", "CONFIRM_LIVE": "yes"},
+    )
+    with pytest.raises(LlmUnavailableError) as raised:
+        client.complete(REQUEST)
+
+    assert "Qz9" not in str(raised.value)
+    assert "pw=[secret]" in str(raised.value)
+
+
+def test_timeout_traceback_hides_the_command() -> None:
+    """The printed traceback of a timeout never shows the command line."""
+
+    def run(argv: list[str], **_: Any) -> subprocess.CompletedProcess:
+        raise subprocess.TimeoutExpired([*argv, "--token=x1y2z3"], 9)
+
+    client = CommandLlmClient(["tool"], 9, run=run)
+    with pytest.raises(LlmUnavailableError) as raised:
+        client.complete(REQUEST)
+
+    shown = "".join(traceback.format_exception(raised.value))
+    assert "x1y2z3" not in shown
+    assert "took longer than 9 seconds" in shown
 
 
 def test_wrapped_error_is_redacted(llm_settings: LlmSettings) -> None:

@@ -29,6 +29,7 @@ from src.business.difficulty import Difficulty
 from src.business.llm.budget import BudgetExceededError
 from src.business.llm.client import LlmUnavailableError
 from src.business.llm.generator import GenerationResult
+from src.business.llm.refill import campaign_slug
 from src.business.runner_client import RunnerUnavailableError
 
 CAMPAIGN = {"title": "Tiny", "difficulty": "beginner", "stages": []}
@@ -86,7 +87,9 @@ def stock(folder: Path, tier: str, count: int) -> None:
     """Put ``count`` campaign files in ``folder``/``tier``."""
     (folder / tier).mkdir(parents=True, exist_ok=True)
     for number in range(count):
-        (folder / tier / f"gen-old-{number}.json").write_text("{}")
+        (folder / tier / f"gen-old-{number}.json").write_text(
+            json.dumps({"difficulty": tier})
+        )
 
 
 def test_fill_tops_a_tier_up_to_the_pool_target(
@@ -170,6 +173,45 @@ def test_fill_counts_files_not_acceptances(
 
     assert code == 0
     assert len(list((tmp_path / "beginner").glob("*.json"))) == 3
+
+
+def test_fill_ignores_campaigns_of_another_tier(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Beginner files in the Hard folder don't stock Hard."""
+    (tmp_path / "hard").mkdir()
+    for number in range(3):
+        (tmp_path / "hard" / f"gen-old-{number}.json").write_text(
+            json.dumps({"difficulty": "beginner"})
+        )
+    rejected = GenerationResult(
+        Difficulty.HARD, "Thermostat", rejection="too weak"
+    )
+    attempts = 3 * generate_campaigns.FILL_ATTEMPTS_PER_CAMPAIGN
+    args = ["--tier", "hard", "--fill", "--out", str(tmp_path)]
+
+    code, output = run_main(
+        args, ScriptedGenerator([rejected] * attempts), capsys
+    )
+
+    assert code == generate_campaigns.NOTHING_ACCEPTED
+    assert f"0 of {attempts} accepted." in output
+
+
+def test_save_never_writes_through_a_hard_link(tmp_path: Path) -> None:
+    """An output file hard-linked to another file is replaced, not edited."""
+    trusted = tmp_path / "trusted.json"
+    trusted.write_text("seed", encoding="utf-8")
+    result = GenerationResult(Difficulty.BEGINNER, "Dice", CAMPAIGN)
+    (tmp_path / "beginner").mkdir()
+    slug = campaign_slug(CAMPAIGN, "Dice")
+    os.link(trusted, tmp_path / f"{slug}.json")
+
+    path = generate_campaigns.save(result, tmp_path)
+
+    assert trusted.read_text(encoding="utf-8") == "seed"
+    assert json.loads(path.read_text(encoding="utf-8")) == CAMPAIGN
+    assert list(path.parent.iterdir()) == [path]
 
 
 def test_generate_refuses_a_tier_folder_linked_into_seeds(

@@ -199,17 +199,52 @@ def _command_roles(table: Any, where: str) -> dict[str, CommandRole]:
 
 
 def _split_command(line: str) -> list[str]:
-    """Split a shell-style command line the way this OS's shell would.
-
-    On Windows, backslashes in paths are kept, and the quotes around a
-    path with spaces (a program under Program Files) are removed.
-    """
+    """Split a shell-style command line the way this OS's shell would."""
     if os.name != "nt":
         return shlex.split(line)
-    return [
-        part[1:-1] if len(part) > 1 and part[0] == part[-1] == '"' else part
-        for part in shlex.split(line, posix=False)
-    ]
+    return _split_windows(line)
+
+
+def _split_windows(line: str) -> list[str]:
+    r"""Split ``line`` by the Windows (CommandLineToArgvW) rules.
+
+    Backslashes are literal unless they come before a quote; quotes
+    group spaces and are removed, even inside an argument such as
+    ``--label="two words"``; ``\"`` is a literal quote.
+    """
+    parts: list[str] = []
+    current: list[str] = []
+    started = quoted = False
+    index = 0
+    while index < len(line):
+        char = line[index]
+        if char == "\\":
+            rest = line[index:]
+            run = len(rest) - len(rest.lstrip("\\"))
+            index += run
+            if index < len(line) and line[index] == '"':
+                current.append("\\" * (run // 2))
+                if run % 2:
+                    current.append('"')
+                    index += 1
+            else:
+                current.append("\\" * run)
+            started = True
+            continue
+        if char == '"':
+            quoted = not quoted
+            started = True
+        elif char in " \t" and not quoted:
+            if started:
+                parts.append("".join(current))
+                current, started = [], False
+        else:
+            current.append(char)
+            started = True
+        index += 1
+    if started:
+        parts.append("".join(current))
+    return parts
 
 
 def _command(table: dict[str, Any], backend: str | None) -> CommandSettings:

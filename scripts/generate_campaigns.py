@@ -15,6 +15,7 @@ import argparse
 import json
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parent.parent
@@ -26,6 +27,7 @@ from sqlalchemy.exc import SQLAlchemyError  # noqa: E402
 from src.business.campaigns.runner_player import (  # noqa: E402
     RunnerCheckPlayer,
 )
+from src.business.campaigns.stock import tier_stock  # noqa: E402
 from src.business.config_files import ConfigError  # noqa: E402
 from src.business.difficulty import Difficulty  # noqa: E402
 from src.business.llm.budget import BudgetExceededError  # noqa: E402
@@ -173,15 +175,28 @@ def save(result: GenerationResult, out_dir: Path) -> Path:
     # The tier folder itself could be a link into the seed folder.
     if in_seed_folder(path):
         raise SeedFolderError(str(path))
-    path.write_text(
-        json.dumps(result.campaign, indent=2) + "\n", encoding="utf-8"
-    )
+    # Write a new file, then swap it in: writing through the old name
+    # would change any file it's hard-linked to, such as a seed.
+    with tempfile.NamedTemporaryFile(
+        "w",
+        encoding="utf-8",
+        dir=path.parent,
+        prefix=".gen-",
+        suffix=".tmp",
+        delete=False,
+    ) as file:
+        file.write(json.dumps(result.campaign, indent=2) + "\n")
+    os.replace(file.name, path)
     return path
 
 
 def existing(out_dir: Path, tier: Difficulty) -> int:
-    """Return how many campaign files ``tier`` already has."""
-    return len(list((out_dir / tier.value).glob("*.json")))
+    """Return how many campaign files in its folder stock ``tier``.
+
+    Counted as `make validate-campaigns` counts them: a file in the
+    folder that declares another tier doesn't count.
+    """
+    return tier_stock(out_dir, tier).count
 
 
 def plan_runs(
