@@ -10,6 +10,8 @@ import {init_console} from "./console.js";
 import {init_editor} from "./editor.js";
 import {
   append_dialogue,
+  init_dialogue,
+  init_escalation_dialogue,
   init_feed,
   show_prompt,
 } from "./feed.js";
@@ -26,7 +28,18 @@ const feed = document.querySelector(".game-feed");
 const dialog = by_test_id("game-dialog");
 
 init_feed(feed);
-dialog.scrollTop = dialog.scrollHeight;
+init_dialogue(dialog);
+
+const escalation_options = JSON.parse(
+  document.getElementById("escalation-data").textContent,
+);
+
+const escalation_dialogue = init_escalation_dialogue(
+  dialog,
+  escalation_options,
+  by_test_id("game-submit").dataset.run,
+  stage_data.stage,
+);
 
 const editor_element = document.querySelector(".game-editor");
 const editor = init_editor(editor_element, stage_data.checkpoint);
@@ -67,6 +80,7 @@ function apply_run({
     editor.open_stage(stage.number, checkpoint);
     set_input_style(stage.input_style);
     append_dialogue(dialog, stage_start_line);
+    escalation_dialogue.advance(stage.number);
   }
 
   timer.start(deadline);
@@ -89,4 +103,5 @@ const timer = init_timer(
     stop_program();
     submit({auto: true});
   },
+  escalation_dialogue.show,
 );

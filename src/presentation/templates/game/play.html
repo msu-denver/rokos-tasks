@@ -23,6 +23,7 @@ Author(s): Tyler Black, Richard Hall, Steph Rivera
     <div class="game-hud">
       <span class="game-timer" data-testid="game-timer" role="timer"
             data-deadline="{{ stage.deadline.isoformat() }}"
+            data-difficulty="{{ stage.difficulty.value }}"
             data-stage-seconds="{{ stage.difficulty.minutes_per_stage * 60 }}">00:00</span>
       <span class="game-lives" data-testid="game-lives" role="img"
             aria-label="{{ stage.lives }} of {{ stage.difficulty.starting_lives }} lives">
@@ -75,7 +76,8 @@ Author(s): Tyler Black, Richard Hall, Steph Rivera
           <ol class="overlord-dialog"
               data-testid="game-dialog"
               role="log"
-              aria-label="Overlord dialog">
+              aria-label="Overlord dialog"
+              tabindex="0">
             {% for line in overlord_lines %}
               <li data-testid="game-dialog-line">{{ line }}</li>
             {% endfor %}
@@ -150,6 +152,9 @@ Author(s): Tyler Black, Richard Hall, Steph Rivera
         'input_style': stage.input_style,
         'checkpoint': stage.checkpoint_code
       }|tojson }}
+    </script>
+    <script id="escalation-data" type="application/json">
+      {{ escalation_lines|tojson }}
     </script>
     <script type="module" src="{{ url_for('static', filename='js/game.js') }}"></script>
   {% elif result %}

@@ -260,3 +260,30 @@ def test_duplicate_event_keys_are_rejected(tmp_path: Path) -> None:
         DialogueValidationError, match="duplicate mapping keys"
     ):
         DialogueService(path)
+
+
+def test_escalation_lines_match_dialogue_content() -> None:
+    """US10: browser timer events receive only validated dialogue."""
+    service = DialogueService()
+    data = yaml.safe_load(DEFAULT_DIALOGUE_PATH.read_text(encoding="utf-8"))
+
+    lines = service.escalation_lines()
+
+    assert set(lines) == {"pressure", "critical"}
+    assert lines["pressure"] == tuple(data["pressure"])
+    assert lines["critical"] == tuple(data["critical"])
+
+    for options in lines.values():
+        assert len(options) >= 2
+        assert len(set(options)) == len(options)
+
+
+def test_escalation_lines_preserve_service_content() -> None:
+    """Changing the returned mapping must not modify service content."""
+    service = DialogueService()
+    original = service.escalation_lines()
+
+    lines = service.escalation_lines()
+    lines["pressure"] = ("Replacement.",)
+
+    assert service.escalation_lines() == original

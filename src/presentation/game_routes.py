@@ -124,7 +124,7 @@ def create_run() -> Response | str:
 def play(run_id: int) -> Response | str:
     """Show the current stage or the result of the player's run."""
     game = build_game_service()
-    build_dialogue_service()
+    dialogue = build_dialogue_service()
 
     try:
         expired = game.expire_overdue_stage(current_user.id, run_id)
@@ -161,6 +161,9 @@ def play(run_id: int) -> Response | str:
             result=result,
             run_id=run_id,
             overlord_lines=lines,
+            escalation_lines=(
+                dialogue.escalation_lines() if stage is not None else {}
+            ),
         )
     )
 

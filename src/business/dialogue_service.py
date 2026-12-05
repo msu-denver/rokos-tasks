@@ -108,6 +108,13 @@ class DialogueService:
 
         return dialogue
 
+    def escalation_lines(self) -> dict[str, tuple[str, ...]]:
+        """Return validated dialogue options for browser timer events."""
+        return {
+            "pressure": self._lines["pressure"],
+            "critical": self._lines["critical"],
+        }
+
     def line_for(self, event: str, last_line: str | None = None) -> str:
         """Select a line, excluding the previous line for this event.
 
