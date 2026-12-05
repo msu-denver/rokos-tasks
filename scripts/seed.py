@@ -2,6 +2,9 @@
 File: seed.py
 Description: Seeds validated campaign files into the database: the
     hand-written seeds and the reviewed, committed generated campaigns.
+    Committed files only get the checks that don't play a program, because
+    CI already played every one in full; a folder named on the command
+    line is played in full (generated files in the runner).
 Author(s): Tyler Black
 """
 
@@ -74,7 +77,9 @@ def player_for(source: str, directory: Path) -> CheckPlayer | None:
 
 
 def seed_campaigns(
-    directories: list[tuple[Path, str]], database_url: str
+    directories: list[tuple[Path, str]],
+    database_url: str,
+    replay: bool = True,
 ) -> int:
     """Validate and upsert campaign files into the database.
 
@@ -82,6 +87,9 @@ def seed_campaigns(
         directories: Each folder to load and the source it records
             (``"seed"`` or ``"generated"``).
         database_url: Database connection string.
+        replay: Play every program. False skips that for the committed
+            folders, which CI played in full (``make validate-campaigns``)
+            before they merged, so the stack starts in seconds.
 
     Returns:
         0 on success, 1 on failure.
@@ -95,7 +103,10 @@ def seed_campaigns(
             campaign
             for directory, source in directories
             for campaign in loader.load_directory(
-                directory, source, player_for(source, directory)
+                directory,
+                source,
+                player_for(source, directory) if replay else None,
+                replay,
             )
         ]
         repo.commit()
@@ -117,13 +128,12 @@ def seed_campaigns(
 
 def main(argv: list[str]) -> int:
     """Entry point for the seed CLI utility."""
-    directories = (
-        [(Path(argv[1]), source_of(Path(argv[1])))]
-        if len(argv) > 1
-        else [(SEED_DIR, "seed"), (GENERATED_DIR, "generated")]
-    )
     db_url = os.getenv("DATABASE_URL", DEFAULT_DATABASE_URL)
-    return seed_campaigns(directories, db_url)
+    if len(argv) > 1:
+        folder = Path(argv[1])
+        return seed_campaigns([(folder, source_of(folder))], db_url)
+    committed = [(SEED_DIR, "seed"), (GENERATED_DIR, "generated")]
+    return seed_campaigns(committed, db_url, replay=False)
 
 
 if __name__ == "__main__":  # pragma: no cover - thin CLI entrypoint

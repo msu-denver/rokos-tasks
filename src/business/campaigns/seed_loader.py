@@ -58,6 +58,7 @@ class SeedLoader:
         slug: str,
         source: str = "seed",
         player: CheckPlayer | None = None,
+        replay: bool = True,
     ) -> Campaign:
         """Validate and upsert a campaign from a data dictionary.
 
@@ -68,6 +69,9 @@ class SeedLoader:
             player: Plays the campaign's programs during validation.
                 Required for anything but a hand-written seed, because
                 the default player runs programs on this host unsandboxed.
+            replay: Play the programs. False runs only the checks that
+                don't play one, for committed files that CI already
+                played in full (``make validate-campaigns``).
 
         Returns:
             The persisted Campaign instance.
@@ -75,6 +79,26 @@ class SeedLoader:
         Raises:
             UntrustedCampaignError: If a non-seed campaign has no player.
             CampaignValidationError: If validation fails.
+        """
+        if replay:
+            errors = self._replay_errors(data, slug, source, player)
+        else:
+            errors = CampaignValidator.validate_structure(data, filename=slug)
+        if errors:
+            raise CampaignValidationError(errors)
+        return self.save_validated(data, slug, source)
+
+    @staticmethod
+    def _replay_errors(
+        data: dict[str, Any],
+        slug: str,
+        source: str,
+        player: CheckPlayer | None,
+    ) -> list[str]:
+        """Return the validation errors, playing the campaign's programs.
+
+        Raises:
+            UntrustedCampaignError: If a non-seed campaign has no player.
         """
         if player is None:
             if source not in TRUSTED_FILE_SOURCES:
@@ -96,9 +120,7 @@ class SeedLoader:
             errors = CampaignValidator.validate(
                 data, filename=slug, player=player
             )
-        if errors:
-            raise CampaignValidationError(errors)
-        return self.save_validated(data, slug, source)
+        return errors
 
     def save_validated(
         self, data: dict[str, Any], slug: str, source: str
@@ -146,6 +168,7 @@ class SeedLoader:
         path: Path | str,
         source: str = "seed",
         player: CheckPlayer | None = None,
+        replay: bool = True,
     ) -> Campaign:
         """Load a single campaign JSON file into the database.
 
@@ -156,6 +179,7 @@ class SeedLoader:
             path: Path to the campaign JSON file.
             source: ``"seed"`` or ``"generated"`` (a committed file).
             player: Plays the programs; required for generated files.
+            replay: Play the programs (see ``load_campaign_data``).
 
         Returns:
             The persisted Campaign instance.
@@ -169,7 +193,7 @@ class SeedLoader:
                 tier = difficulty
         slug = f"{tier}/{file_path.stem}"
         return self.load_campaign_data(
-            data, slug=slug, source=source, player=player
+            data, slug=slug, source=source, player=player, replay=replay
         )
 
     def load_directory(
@@ -177,6 +201,7 @@ class SeedLoader:
         directory: Path | str,
         source: str = "seed",
         player: CheckPlayer | None = None,
+        replay: bool = True,
     ) -> list[Campaign]:
         """Find and load all campaign JSON files under directory recursively.
 
@@ -184,6 +209,7 @@ class SeedLoader:
             directory: Root directory to search for campaign JSON files.
             source: ``"seed"`` or ``"generated"`` for every file found.
             player: Plays the programs; required for generated files.
+            replay: Play the programs (see ``load_campaign_data``).
 
         Returns:
             List of successfully loaded Campaign instances.
@@ -201,5 +227,5 @@ class SeedLoader:
                 raise UntrustedCampaignError(
                     f"{path} is a link; seed campaigns must be real files"
                 )
-            loaded.append(self.load_file(path, source, player))
+            loaded.append(self.load_file(path, source, player, replay))
         return loaded

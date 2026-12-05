@@ -55,9 +55,10 @@ coverage: db runner
 	-$(PYTHON) -m coverage html
 	$(PYTHON) -m coverage report
 
-## Seed validated campaigns into the database. Generated campaigns play in
-## the runner, so it starts too.
-seed: db runner
+## Seed the committed campaigns into the database. It runs only the checks
+## that don't play a program: CI (`make validate-campaigns`) already played
+## every committed file in full, so it needs no runner and takes seconds.
+seed: db
 	$(PYTHON) scripts/seed.py
 
 ## Validate every committed campaign file (seeds and generated).

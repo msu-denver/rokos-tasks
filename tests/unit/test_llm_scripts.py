@@ -421,7 +421,11 @@ def test_refill_pass_counts_accepted() -> None:
 
 
 def test_seed_defaults_to_seed_and_generated_folders() -> None:
-    """With no argument, seed loads the seeds and generated campaigns."""
+    """With no argument, seed loads the committed folders without replay.
+
+    CI played every committed file in full, so startup only checks the
+    format.
+    """
     with patch.object(seed, "seed_campaigns", return_value=0) as seeder:
         assert seed.main(["scripts/seed.py"]) == 0
     folders = seeder.call_args.args[0]
@@ -429,6 +433,36 @@ def test_seed_defaults_to_seed_and_generated_folders() -> None:
         (seed.SEED_DIR, "seed"),
         (seed.GENERATED_DIR, "generated"),
     ]
+    assert seeder.call_args.kwargs == {"replay": False}
+
+
+def test_seed_replays_a_folder_named_on_the_command_line(
+    tmp_path: Path,
+) -> None:
+    """A folder CI never checked is played in full."""
+    with patch.object(seed, "seed_campaigns", return_value=0) as seeder:
+        assert seed.main(["scripts/seed.py", str(tmp_path)]) == 0
+    assert seeder.call_args.args[0] == [(tmp_path, "generated")]
+    assert "replay" not in seeder.call_args.kwargs
+
+
+def test_seed_without_replay_needs_no_runner(tmp_path: Path) -> None:
+    """Skipping replay never builds a runner player."""
+    (tmp_path / "x.json").write_text("{}")
+    with (
+        patch.object(seed, "db", MagicMock()),
+        patch.object(seed, "SeedLoader") as loader_cls,
+        patch.object(seed, "player_for") as player_for,
+    ):
+        loader_cls.return_value.load_directory.return_value = []
+        result = seed.seed_campaigns(
+            [(tmp_path, "generated")], "sqlite://", replay=False
+        )
+    assert result == 0
+    player_for.assert_not_called()
+    loader_cls.return_value.load_directory.assert_called_once_with(
+        tmp_path, "generated", None, False
+    )
 
 
 def test_validate_campaigns_includes_generated_folder() -> None:

@@ -207,7 +207,7 @@ az cognitiveservices model list -l northcentralus --query "[?kind=='OpenAI'].{na
 | `make generate-local TIER=<tier> [BACKEND=codex\|claude\|gemini] [COUNT=n] [OUT=dir] [RECORD=file]` | The same pipeline, free, on a local AI tool (section 7). No Azure, no ledger | Anyone |
 | `make stock-local [BACKEND=...] [TIER=<tier>]` | Tops every tier (or one) up to 3 committed generated campaigns, free on a local AI tool | Anyone |
 | `make llm-spend` | Spend per model and job, and what's left under each cap | Anyone |
-| `make seed` | Loads the seeds and `content/campaigns/generated/` into the database. Generated files are validated in the runner, so the runner starts too | Anyone |
+| `make seed` | Loads the seeds and `content/campaigns/generated/` into the database (the stack does this on every start). It checks each file's format only, so it takes seconds: CI already played every committed file in the runner (`make validate-campaigns`) | Anyone |
 | `make validate-campaigns` | Validates every committed campaign (CI runs this). Generated files play only in the runner | Anyone |
 
 `RECORD=/path/file.json` saves every LLM reply. A recording can become a
