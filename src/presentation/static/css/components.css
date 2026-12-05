@@ -989,6 +989,11 @@ Wide output scrolls in the body instead of widening the window.
   overflow-x: auto;
 }
 
+/* Inside the console, the body owns horizontal scrolling. */
+.game-console-body .game-verdict-code {
+  overflow-x: visible;
+}
+
 .game-verdict-screen {
   display: grid;
   min-inline-size: 0;
