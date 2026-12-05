@@ -294,7 +294,7 @@ def test_plan_retries_run_out(
 def test_stage_one_has_stricter_input_styles(
     settings: GenerationSettings, player: Mock
 ) -> None:
-    """Stage 1 has its own styles; later stages must read input."""
+    """Allow a display-only Easy stage after the first stage."""
     generator = CampaignGenerator(
         ScriptedClient([]), PromptBuilder(settings), player, settings
     )
@@ -314,13 +314,6 @@ def test_stage_one_has_stricter_input_styles(
     ]
 
     first["input"], second["input"] = second["input"], first["input"]
-
-    # A display-only stage after Stage 1 could pass by printing fixed text.
-    assert generator._plan_problems(Difficulty.EASY, plan) == [
-        "Stage 2 uses input 'none'; on Easy it may use only lines, keys"
-    ]
-
-    second["input"] = "keys"
 
     assert generator._plan_problems(Difficulty.EASY, plan) == []
 

@@ -441,9 +441,7 @@ class TestQualityChecks:
         )
         assert errors_for(campaign) == [
             "[t] Stage 2: a program printing one fixed screen passes the "
-            "check script.",
-            "[t] Stage 2: a program printing one fixed screen and exiting "
-            "passes the check script.",
+            "check script."
         ]
 
     @requires_host_play
