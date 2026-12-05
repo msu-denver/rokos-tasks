@@ -1617,7 +1617,10 @@ its space, while the Overlord's stage gives way first.
   }
 
   .tier-badge--impossible,
-  .overlord-scan,
+  .overlord-scan {
+    animation: none;
+  }
+
   .page-game[data-escalation="critical"] .game-timer,
   .page-game[data-escalation="critical"] .overlord-dialog li:last-child,
   .page-game[data-escalation="critical"] .game-actions .btn-primary:not(:disabled) {
