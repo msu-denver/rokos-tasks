@@ -1,7 +1,7 @@
 """
 File: test_game_routes.py
 Description: Tests difficulty availability, run creation, and ownership.
-Author(s): Tyler Black, Steph Rivera
+Author(s): Tyler Black, Steph Rivera, Richard Hall
 """
 
 import json
@@ -84,6 +84,15 @@ def test_start_screen_hides_resume_for_player_without_runs(
     assert response.status_code == 200
     assert 'data-testid="start-resume-run"' not in response.get_data(
         as_text=True
+    )
+
+
+def test_start_screen_links_to_the_leaderboard(player: FlaskClient) -> None:
+    """US9: the start screen links to the leaderboard."""
+    html = player.get("/start").get_data(as_text=True)
+    assert re.search(
+        r'<a[^>]*href="/leaderboard"[^>]*data-testid="start-leaderboard-link"',
+        html,
     )
 
 
@@ -310,6 +319,9 @@ def _end_run(player: FlaskClient, db_session: Session, status: str) -> str:
     run = runs.get(int(play_url.rsplit("/", 1)[1]))
     assert run is not None
     run.status = status
+    if status == "won":
+        # No stage was passed here, so a win is worth its four lives.
+        run.score = 600
     run.ended_at = datetime.now(UTC)
     runs.commit()
     return play_url
@@ -348,12 +360,32 @@ def test_finished_run_shows_its_result(
     heading: str,
 ) -> None:
     """US7 AC3: a won or lost run shows its result and a way to restart."""
-    response = player.get(_end_run(player, db_session, status))
+    play_url = _end_run(player, db_session, status)
+    response = player.get(play_url)
     assert response.status_code == 200
     html = response.get_data(as_text=True)
     assert f'data-testid="game-result-heading">{heading}</h1>' in html
     assert f"<title>{heading} - Roko's Tasks</title>" in html
-    assert re.search(r'data-testid="game-result-total">0<', html)
+    total = 600 if status == "won" else 0
+    assert re.search(rf'data-testid="game-result-total">{total}<', html)
+    # US9: only a win shows the bonus for its lives (4 on Beginner).
+    bonus = re.search(r'data-testid="game-result-bonus">(\d+)<', html)
+    if status == "won":
+        assert bonus is not None and bonus[1] == "600"
+    else:
+        assert bonus is None
+        assert 'data-testid="game-result-bonus-row"' not in html
+    # US9: only a win links to the leaderboard, naming the run to mark.
+    link = re.search(
+        r'<a[^>]*href="([^"]*)"[^>]*data-testid="game-result-leaderboard"',
+        html,
+    )
+    if status == "won":
+        run_id = play_url.rsplit("/", 1)[1]
+        assert link is not None and link[1] == f"/leaderboard?run={run_id}"
+        assert "btn-secondary" in link[0]
+    else:
+        assert link is None
     assert 'data-testid="game-run-over"' not in html
     assert "tier-badge--beginner" in html
     _assert_no_game_screen(html)

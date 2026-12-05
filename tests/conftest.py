@@ -253,6 +253,12 @@ def browser(request: pytest.FixtureRequest) -> Iterator[webdriver.Chrome]:
         "--window-size=1280,800",
     ):
         options.add_argument(argument)
+    # Chrome checks submitted passwords against known breaches. A match
+    # (for example "Starter" with the tests' password) raises a warning
+    # that swallows every later click.
+    options.add_experimental_option(
+        "prefs", {"profile.password_manager_leak_detection": False}
+    )
     options.set_capability("goog:loggingPrefs", {"performance": "ALL"})
     driver = webdriver.Chrome(options=options)
     yield driver

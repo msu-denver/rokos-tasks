@@ -1,7 +1,7 @@
 """
 File: test_game_service.py
 Description: Tests campaign selection, run startup, and stage progression.
-Author(s): Tyler Black, Steph Rivera, Cameron Greeson
+Author(s): Tyler Black, Steph Rivera, Cameron Greeson, Richard Hall
 """
 
 import subprocess
@@ -413,14 +413,19 @@ def test_submit_pass_advances_using_arrival_time(
 def test_submit_pass_at_last_stage_wins(
     submit_game: tuple[GameService, Mock, Mock, GameRun],
 ) -> None:
-    """Finish the run at its final stage, with nothing to restore."""
+    """Finish the run at its final stage, with nothing to restore.
+
+    US9 AC1: the saved score is the stage points (250 + 142) plus 150
+    for each of the three lives left.
+    """
     service, runs, _, run = submit_game
     run.current_stage = 3
     run.score = 250
 
     result = service.submit_stage(PLAYER_ID, RUN_ID, CODE, run.current_stage)
 
-    assert result.run == RunState("won", 3, 3, 392, 142)
+    assert result.run == RunState("won", 3, 3, 842, 142)
+    assert run.score == 842
     assert result.next_stage is None
     assert result.checkpoint_code is None
     runs.latest_checkpoint.assert_not_called()
@@ -558,13 +563,16 @@ def test_submit_for_another_stage_is_stale(
     runs.commit.assert_not_called()
 
 
-@pytest.mark.parametrize(("status", "total"), [("won", 267), ("lost", 0)])
+@pytest.mark.parametrize(
+    ("status", "total", "bonus"), [("won", 717, 450), ("lost", 0, None)]
+)
 def test_finished_result_view(
     submit_game: tuple[GameService, Mock, Mock, GameRun],
     status: str,
     total: int,
+    bonus: int | None,
 ) -> None:
-    """Recompute passing stage points while preserving the run total."""
+    """Recompute stage points, keep the total, and show a win's bonus."""
     service, runs, _, run = submit_game
     run.status, run.score = status, total
     runs.passed_submissions.return_value = [
@@ -573,7 +581,11 @@ def test_finished_result_view(
     ]
 
     assert service.get_result_view(PLAYER_ID, RUN_ID) == ResultView(
-        Difficulty.EASY, status, (ResultRow(1, 142), ResultRow(2, 125)), total
+        Difficulty.EASY,
+        status,
+        (ResultRow(1, 142), ResultRow(2, 125)),
+        total,
+        bonus,
     )
 
 

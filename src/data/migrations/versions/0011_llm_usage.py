@@ -1,5 +1,5 @@
 """
-File: 0010_llm_usage.py
+File: 0011_llm_usage.py
 Description: Alembic migration creating the LLM usage ledger (US11).
 Author(s): Tyler Black
 """
@@ -9,8 +9,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0010_llm_usage"
-down_revision: str | None = "0009_stage_timeout"
+revision: str = "0011_llm_usage"
+down_revision: str | None = "0010_leaderboard_index"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

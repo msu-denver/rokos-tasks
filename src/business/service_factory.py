@@ -17,6 +17,7 @@ from src.business.campaigns.runner_player import RunnerCheckPlayer
 from src.business.campaigns.seed_loader import SeedLoader
 from src.business.game_service import GameService
 from src.business.grading_service import GradingService
+from src.business.leaderboard_service import LeaderboardService
 from src.business.llm.budget import BudgetLedger
 from src.business.llm.client import build_llm_client
 from src.business.llm.generator import CampaignGenerator
@@ -141,3 +142,12 @@ def build_pool_refill_job(runner_url: str) -> PoolRefillJob:
         campaigns.commit()
 
     return PoolRefillJob(factory, campaigns, save, generation)
+
+
+def build_leaderboard_service() -> LeaderboardService:
+    """Construct the leaderboard service wired to the database session.
+
+    Returns:
+        LeaderboardService configured with RunRepository.
+    """
+    return LeaderboardService(RunRepository(db.session))

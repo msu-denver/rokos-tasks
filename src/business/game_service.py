@@ -1,7 +1,7 @@
 """
 File: game_service.py
 Description: Starts runs, applies stage verdicts, and exposes progress.
-Author(s): Tyler Black, Steph Rivera, Cameron Greeson
+Author(s): Tyler Black, Steph Rivera, Cameron Greeson, Richard Hall
 """
 
 from collections.abc import Callable
@@ -128,6 +128,8 @@ class ResultView:
     status: str
     rows: tuple[ResultRow, ...]
     total: int
+    # The survival bonus inside ``total``; None unless the run was won.
+    bonus: int | None = None
 
 
 class GameService:
@@ -331,7 +333,12 @@ class GameService:
             )
             for sub in self._runs.passed_submissions(run)
         )
-        return ResultView(difficulty, run.status, rows, run.score)
+        bonus = (
+            ScoreCalculator.survival_bonus(run.lives)
+            if run.status == "won"
+            else None
+        )
+        return ResultView(difficulty, run.status, rows, run.score, bonus)
 
     def _owned_run(self, user_id: int, run_id: int) -> GameRun:
         run = self._runs.get_for_user(run_id, user_id)
@@ -433,6 +440,7 @@ class GameService:
         )
         run.score += points
         if run.current_stage >= self._runs.stage_count(run):
+            run.score = ScoreCalculator.total(run.score, run.lives)
             run.status = "won"
             run.ended_at = applied
         else:
@@ -443,7 +451,7 @@ class GameService:
         run.lives -= 1
         if run.lives == 0:
             run.status = "lost"
-            run.score = 0
+            run.score = ScoreCalculator.total(run.score, run.lives)
             run.ended_at = applied
         else:
             run.stage_started_at = applied

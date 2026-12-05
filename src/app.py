@@ -16,6 +16,7 @@ from src.business.service_factory import build_auth_service
 from src.data.database import db
 from src.presentation.auth_routes import auth_blueprint
 from src.presentation.game_routes import game_blueprint
+from src.presentation.leaderboard_routes import leaderboard_blueprint
 from src.presentation.main_routes import main_blueprint
 
 DEFAULT_DATABASE_URL = (
@@ -101,6 +102,7 @@ def create_app(config_overrides: dict[str, Any] | None = None) -> Flask:
     app.register_blueprint(main_blueprint)
     app.register_blueprint(auth_blueprint)
     app.register_blueprint(game_blueprint)
+    app.register_blueprint(leaderboard_blueprint)
     return app
 
 
