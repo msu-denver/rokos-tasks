@@ -71,8 +71,8 @@ class TestValidateCampaignsScript:
         )
         assert ret == 1
 
-    def test_stock_problems_name_each_short_tier(self, tmp_path: Path) -> None:
-        """A tier below the stock target is an error that says the fix."""
+    def test_stock_warnings_name_each_short_tier(self, tmp_path: Path) -> None:
+        """A tier below the stock target gets a warning that says the fix."""
         for tier, count in (("beginner", 3), ("easy", 1)):
             (tmp_path / tier).mkdir()
             for number in range(count):
@@ -80,12 +80,12 @@ class TestValidateCampaignsScript:
                     json.dumps({"difficulty": tier})
                 )
 
-        problems = validate_campaigns.stock_problems(tmp_path, 3)
+        warnings = validate_campaigns.stock_warnings(tmp_path, 3)
 
-        assert len(problems) == 5
-        assert "1 generated campaign(s)" in problems[0]
-        assert "make stock-local TIER=easy" in problems[0]
-        assert all("beginner" not in problem for problem in problems)
+        assert len(warnings) == 5
+        assert "1 generated campaign(s)" in warnings[0]
+        assert "make stock-local TIER=easy" in warnings[0]
+        assert all("beginner" not in warning for warning in warnings)
 
     def test_stock_counts_only_the_folders_own_tier(
         self, tmp_path: Path
@@ -98,28 +98,55 @@ class TestValidateCampaignsScript:
             )
         (tmp_path / "hard" / "broken.json").write_text("{not json")
 
-        problems = validate_campaigns.stock_problems(tmp_path, 3)
-        hard = [problem for problem in problems if "hard" in problem]
+        problems = validate_campaigns.misfiled_problems(tmp_path)
+        warnings = validate_campaigns.stock_warnings(tmp_path, 3)
 
-        assert sum("declares difficulty 'beginner'" in p for p in hard) == 3
-        assert any("0 generated campaign(s)" in p for p in hard)
+        assert len(problems) == 3
+        assert all("declares difficulty 'beginner'" in p for p in problems)
+        assert any("hard] 0 generated campaign(s)" in w for w in warnings)
 
-    def test_short_stock_fails_the_full_run(
+    def test_short_stock_warns_but_passes(
         self, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        """With no arguments, a tier short of stock fails validation."""
+        """A tier short of stock is printed but doesn't fail validation."""
         with (
             patch.object(validate_campaigns, "CAMPAIGN_DIRS", ()),
             patch.object(
+                validate_campaigns, "misfiled_problems", return_value=[]
+            ),
+            patch.object(
                 validate_campaigns,
-                "stock_problems",
+                "stock_warnings",
                 return_value=["[easy] 0 generated campaign(s)"],
             ),
         ):
             ret = validate_campaigns.main(["scripts/validate_campaigns.py"])
 
+        assert ret == 0
+        assert (
+            "Warning: [easy] 0 generated campaign(s)"
+            in capsys.readouterr().out
+        )
+
+    def test_misfiled_campaign_fails_the_full_run(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """A campaign in the wrong tier's folder still fails validation."""
+        with (
+            patch.object(validate_campaigns, "CAMPAIGN_DIRS", ()),
+            patch.object(
+                validate_campaigns,
+                "misfiled_problems",
+                return_value=["[hard/x.json] declares difficulty 'easy'"],
+            ),
+            patch.object(
+                validate_campaigns, "stock_warnings", return_value=[]
+            ),
+        ):
+            ret = validate_campaigns.main(["scripts/validate_campaigns.py"])
+
         assert ret == 1
-        assert "[easy] 0 generated campaign(s)" in capsys.readouterr().out
+        assert "declares difficulty 'easy'" in capsys.readouterr().out
 
 
 class TestSeedScript:

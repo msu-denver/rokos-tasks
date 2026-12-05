@@ -2,7 +2,8 @@
 File: validate_campaigns.py
 Description: Validates every committed campaign JSON file (hand-written
     seeds and reviewed generated campaigns) against the schema and rules,
-    and checks that every tier has its stock of generated campaigns.
+    and warns (without failing) when a tier is short of its stock of
+    generated campaigns.
 Author(s): Tyler Black
 """
 
@@ -56,11 +57,29 @@ def runner_player() -> CheckPlayer:
     )
 
 
-def stock_problems(generated_dir: Path, target: int) -> list[str]:
-    """Return a problem for each tier with too few generated campaigns.
+def misfiled_problems(generated_dir: Path) -> list[str]:
+    """Return an error for each generated file in the wrong tier's folder.
 
-    Every tier keeps ``target`` committed generated campaigns, so a fresh
-    database (and LLM_MODE=fake) always has campaigns in stock.
+    Args:
+        generated_dir: content/campaigns/generated/.
+
+    Returns:
+        One message per misfiled campaign.
+    """
+    return [
+        f"[{path}] declares difficulty {declared!r} but is in the "
+        f"{tier.value} folder; it would stock the wrong tier."
+        for tier in Difficulty
+        for path, declared in tier_stock(generated_dir, tier).misfiled
+    ]
+
+
+def stock_warnings(generated_dir: Path, target: int) -> list[str]:
+    """Return a warning for each tier with too few generated campaigns.
+
+    Not everyone has the AI usage to generate a full stock, so this never
+    fails validation. A short tier still plays the campaigns it has; one
+    with none and no hand-written seed has nothing to play in fake mode.
 
     Args:
         generated_dir: content/campaigns/generated/.
@@ -69,36 +88,36 @@ def stock_problems(generated_dir: Path, target: int) -> list[str]:
     Returns:
         One message per tier that is short.
     """
-    problems = []
+    warnings = []
     for tier in Difficulty:
-        stock = tier_stock(generated_dir, tier)
-        problems.extend(
-            f"[{path}] declares difficulty {declared!r} but is in the "
-            f"{tier.value} folder; it would stock the wrong tier."
-            for path, declared in stock.misfiled
-        )
-        if stock.count < target:
-            problems.append(
-                f"[{generated_dir / tier.value}] {stock.count} generated "
-                f"campaign(s); every tier keeps at least {target} in stock. "
-                f"Run `make stock-local TIER={tier.value}` (HOW_TO_CONFIG.md "
+        count = tier_stock(generated_dir, tier).count
+        if count < target:
+            warnings.append(
+                f"[{generated_dir / tier.value}] {count} generated "
+                f"campaign(s); the stock target is {target}. To fill it, run "
+                f"`make stock-local TIER={tier.value}` (HOW_TO_CONFIG.md "
                 "section 7)."
             )
-    return problems
+    return warnings
 
 
 def validate_all_campaigns(
-    paths: list[Path], problems: list[str] | None = None
+    paths: list[Path],
+    problems: list[str] | None = None,
+    warnings: list[str] | None = None,
 ) -> int:
     """Validate all given campaign files and report errors.
 
     Args:
         paths: List of campaign JSON files to validate.
-        problems: Errors already found, such as a tier short of stock.
+        problems: Errors already found, such as a misfiled campaign.
+        warnings: Printed, but never fail the run (a tier short of stock).
 
     Returns:
         0 if all campaigns are valid, 1 otherwise.
     """
+    for warning in warnings or []:
+        print(f"Warning: {warning}")
     if not paths and not problems:
         print("No campaign files found to validate.")
         return 0
@@ -145,7 +164,11 @@ def main(argv: list[str]) -> int:
         for path in sorted(folder.rglob("*.json"))
     ]
     target = load_generation_settings().fresh_per_tier
-    return validate_all_campaigns(paths, stock_problems(GENERATED_DIR, target))
+    return validate_all_campaigns(
+        paths,
+        misfiled_problems(GENERATED_DIR),
+        stock_warnings(GENERATED_DIR, target),
+    )
 
 
 if __name__ == "__main__":  # pragma: no cover - thin CLI entrypoint

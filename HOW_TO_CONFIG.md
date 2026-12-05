@@ -40,8 +40,10 @@ for common problems.
   - **Committed stock.** `content/campaigns/generated/<tier>/` holds at least
     3 generated campaigns per tier. `make seed` (and `make up`) loads them,
     so a fresh database in `fake` mode is stocked from the start.
-    `make validate-campaigns` (and CI) fails while any tier has fewer. Fill it
-    for free with `make stock-local` (section 7).
+    `make validate-campaigns` (and CI) prints a warning while any tier has
+    fewer, but doesn't fail, because not everyone has the AI usage to fill
+    it. A short tier still plays the campaigns it has. Fill it for free with
+    `make stock-local` (section 7).
   - **The refill job** (pre-production, section 8). It starts with the stack
     and, in `live` mode, checks every minute and generates with Azure until
     each tier is back to 3. In any other mode it logs one line and exits.
