@@ -3,7 +3,7 @@ File: test_run.py
 Description: Selenium coverage for Run (US5): local Python execution,
     interactive input, automatic turns, stopping, exception handling,
     timeout recovery, screen formatting, and Submit coordination.
-Author(s): Steph Rivera
+Author(s): Steph Rivera, Tyler Black
 """
 
 import json
@@ -224,7 +224,8 @@ def test_keys_advance_automatically_and_stop(
         *selector("game-run-input-form")
     ).is_displayed()
     assert not browser.find_element(*selector("game-run")).is_enabled()
-    assert not browser.find_element(*selector("game-submit")).is_enabled()
+    # Submit stays clickable while a program runs; it stops the program.
+    assert browser.find_element(*selector("game-submit")).is_enabled()
 
     screen.send_keys("q", "a")
     wait.until(lambda driver: "Keys: qa" in _text(driver, "game-run-screen"))
@@ -491,6 +492,32 @@ def test_run_is_disabled_during_submit(
 
     assert _text(browser, "game-verdict-heading") == "PASS"
     _assert_idle(browser)
+
+
+@requires_host_play
+def test_submit_stops_a_program_waiting_for_input(
+    browser: webdriver.Chrome,
+    live_server: str,
+    db_session: Session,
+    seeded_beginner: int,
+) -> None:
+    """US6: Submit works while a Run waits at input(), stopping it first."""
+    ready = start_run(browser, live_server, db_session, "beginner")
+    _set_stage(browser, db_session, 2)
+
+    _run(browser, ready, TRAFFIC["stages"][1]["reference_program"])
+    _wait_for_status(browser, "Waiting for input…")
+
+    submit_button = browser.find_element(*selector("game-submit"))
+    assert submit_button.is_enabled()
+    submit_button.click()
+
+    WebDriverWait(browser, EXECUTION_SECONDS).until(
+        expected_conditions.visibility_of_element_located(
+            selector("game-result-heading")
+        )
+    )
+    assert _text(browser, "game-result-heading") == "Victory"
 
 
 @requires_host_play
