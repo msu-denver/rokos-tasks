@@ -36,7 +36,7 @@ def test_default_game_config(monkeypatch: pytest.MonkeyPatch) -> None:
         try:
             tier = Difficulty.BEGINNER
             assert tier.stages == 2
-            assert tier.minutes_per_stage == 4
+            assert tier.minutes_per_stage == 6
             assert tier.starting_lives == 4
             assert tier.multiplier == 1.0
             assert difficulty.keys_turns_per_second() == 4.0

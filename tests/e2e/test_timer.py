@@ -15,11 +15,13 @@ from selenium.webdriver.support import expected_conditions
 from selenium.webdriver.support.ui import WebDriverWait
 from sqlalchemy.orm import Session
 
+from src.business.difficulty import Difficulty
 from src.data.models.game_run import GameRun
 from tests.conftest import requires_host_play
 from tests.e2e.support import selector, start_run
 
-BEGINNER_LIMIT = timedelta(minutes=4)
+BEGINNER_LIMIT = timedelta(minutes=Difficulty.BEGINNER.minutes_per_stage)
+LIMIT_SECONDS = int(BEGINNER_LIMIT.total_seconds())
 
 
 def _timer_seconds(browser: webdriver.Chrome) -> int:
@@ -57,11 +59,12 @@ def test_countdown_survives_a_reload(
 ) -> None:
     """AC1: the countdown starts at the tier limit and a reload keeps it."""
     start_run(browser, live_server, db_session, "beginner")
-    assert 230 <= _timer_seconds(browser) <= 240
+    assert LIMIT_SECONDS - 10 <= _timer_seconds(browser) <= LIMIT_SECONDS
 
     _started_ago(browser, db_session, timedelta(minutes=1))
 
-    assert 170 <= _timer_seconds(browser) <= 180
+    left = _timer_seconds(browser)
+    assert LIMIT_SECONDS - 70 <= left <= LIMIT_SECONDS - 60
 
 
 @pytest.mark.e2e
@@ -94,10 +97,10 @@ def test_expired_stage_costs_a_life_when_opened(
     start_run(browser, live_server, db_session, "beginner")
     assert _lives(browser) == "4 of 4 lives"
 
-    _started_ago(browser, db_session, timedelta(minutes=10))
+    _started_ago(browser, db_session, BEGINNER_LIMIT * 2)
 
     assert _lives(browser) == "3 of 4 lives"
-    assert 230 <= _timer_seconds(browser) <= 240
+    assert LIMIT_SECONDS - 10 <= _timer_seconds(browser) <= LIMIT_SECONDS
 
 
 @requires_host_play

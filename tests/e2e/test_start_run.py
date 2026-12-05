@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from src.business.auth_service import AuthService
 from src.business.campaigns.seed_loader import SeedLoader
+from src.business.difficulty import Difficulty
 from src.data.repositories.campaign_repository import CampaignRepository
 from src.data.repositories.user_repository import UserRepository
 from tests.e2e.support import start_run
@@ -222,7 +223,8 @@ def test_game_editor_restores_pending_and_empty_drafts(
     )
     timer = browser.find_element(*_selector("game-timer"))
     ready.until(lambda _driver: timer.text != "00:00")
-    assert timer.text.startswith(("04:00", "03:5"))
+    minutes = Difficulty.BEGINNER.minutes_per_stage
+    assert timer.text.startswith((f"{minutes:02}:00", f"{minutes - 1:02}:5"))
     assert browser.find_element(*_selector("game-editor")).is_displayed()
     ready.until(
         lambda driver: (

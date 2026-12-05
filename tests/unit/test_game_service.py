@@ -321,7 +321,8 @@ def test_stage_view_contains_only_public_stage_data(
         prompt="Print twice the input.",
         input_style=input_style,
         checkpoint_code=None if number == 1 else "previous program",
-        deadline=NOW + timedelta(minutes=4),
+        deadline=NOW
+        + timedelta(minutes=Difficulty.BEGINNER.minutes_per_stage),
     )
     assert "secret" not in repr(view)
     runs.get_for_user.assert_called_once_with(12, PLAYER_ID)
@@ -373,8 +374,10 @@ def test_start_run_does_not_import_an_llm_client() -> None:
 
 
 RUN_ID = 12
-ARRIVED = NOW + timedelta(seconds=293)
-APPLIED = NOW + timedelta(seconds=303)
+EASY_STAGE = timedelta(minutes=Difficulty.EASY.minutes_per_stage)
+# The attempt arrives 7 seconds before the Easy deadline.
+ARRIVED = NOW + EASY_STAGE - timedelta(seconds=7)
+APPLIED = ARRIVED + timedelta(seconds=10)
 CODE = "print('ready')"
 PASS = Verdict(True, "PASS", None, None, 3, (), None, "")
 FAIL = Verdict(False, "FAIL", "rule", "Print ready.", 2, (), None, "")
@@ -444,7 +447,7 @@ def test_submit_pass_advances_using_arrival_time(
         prompt="Next prompt.",
         input_style="lines",
         checkpoint_code=CODE,
-        deadline=APPLIED + timedelta(minutes=5),
+        deadline=APPLIED + EASY_STAGE,
     )
     assert result.checkpoint_code == CODE
     assert result.to_dict() == {
@@ -462,7 +465,7 @@ def test_submit_pass_advances_using_arrival_time(
             "input_style": "lines",
         },
         "checkpoint": CODE,
-        "deadline": (APPLIED + timedelta(minutes=5)).isoformat(),
+        "deadline": (APPLIED + EASY_STAGE).isoformat(),
     }
     grading.grade.assert_called_once_with(PLAYER_ID, RUN_ID, CODE)
     runs.commit.assert_called_once_with()
@@ -678,7 +681,7 @@ def test_stage_deadline_adds_the_tier_limit(tier: Difficulty) -> None:
     assert GameService.stage_deadline(run) == expected
 
 
-EASY_DEADLINE = NOW + timedelta(minutes=5)
+EASY_DEADLINE = NOW + EASY_STAGE
 
 
 def service_at(runs: Mock, grading: Mock, arrived: datetime) -> GameService:

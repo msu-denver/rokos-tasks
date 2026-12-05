@@ -16,36 +16,36 @@ keys_turns_per_second = 4
 
 [tiers.beginner]
 stages = 2
-minutes_per_stage = 4
+minutes_per_stage = 6
 starting_lives = 4
 multiplier = 1.0
 
 [tiers.easy]
 stages = 3
-minutes_per_stage = 5
+minutes_per_stage = 7
 starting_lives = 3
 multiplier = 1.25
 
 [tiers.medium]
 stages = 3
-minutes_per_stage = 6
+minutes_per_stage = 11
 starting_lives = 3
 multiplier = 1.5
 
 [tiers.hard]
 stages = 4
-minutes_per_stage = 7
+minutes_per_stage = 13
 starting_lives = 3
 multiplier = 2.0
 
 [tiers.expert]
 stages = 5
-minutes_per_stage = 8
+minutes_per_stage = 15
 starting_lives = 2
 multiplier = 2.5
 
 [tiers.impossible]
 stages = 5
-minutes_per_stage = 8
+minutes_per_stage = 20
 starting_lives = 1
 multiplier = 3.0
