@@ -26,9 +26,24 @@ for common problems.
 - **Topics are picked by our code, at random,** from the tier's list in
   `config/generation.toml`. The LLM only ever sees the one topic it was given,
   never the titles already in the pool, so repeats happen only by chance.
-- **Which campaign a player gets:** an unplayed **generated** campaign first,
-  then an unplayed hand-written seed (seeds only fill gaps), then the one that
-  player started least recently.
+- **Campaigns are shared, in a random order.** A campaign generated while one
+  player was playing goes to every player. Each player gets a **random**
+  campaign they haven't started yet: generated ones first, then hand-written
+  seeds (seeds only fill gaps). Once they've played everything, they get a
+  random one of the campaigns they started longest ago. So one player might
+  get A, B, C and another C, D, A; nobody walks the pool in the same order.
+- **Every tier keeps 3 campaigns in stock** (`[pool] fresh_per_tier` in
+  `config/generation.toml`). Because campaigns are shared, "in stock" means
+  generated campaigns that **even the busiest player** hasn't started yet, so
+  every player always has at least 3 new ones. Two things keep it there:
+  - **Committed stock.** `content/campaigns/generated/<tier>/` holds at least
+    3 generated campaigns per tier. `make seed` (and `make up`) loads them,
+    so a fresh database in `fake` mode is stocked from the start.
+    `make validate-campaigns` (and CI) fails while any tier has fewer. Fill it
+    for free with `make stock-local` (section 7).
+  - **The refill job** (pre-production, section 8). It starts with the stack
+    and, in `live` mode, checks every minute and generates with Azure until
+    each tier is back to 3. In any other mode it logs one line and exits.
 - **The default mode is `fake`**: no generation at all. That's what `make up`,
   the tests, and the grader use, so the game always works without a key, using
   the seeds plus any generated campaigns committed to
@@ -83,8 +98,8 @@ The step-by-step way, when you want more control:
 
 4. Pick **one** of these:
    - **Keep every tier stocked automatically.** Leave this running in that
-     terminal. It tops every tier up to 3 fresh campaigns every 5 minutes, and
-     pauses at the spending caps.
+     terminal. Every minute it tops every tier up to 3 campaigns in stock
+     (section 1), and it pauses at the spending caps.
 
      ```bash
      make refill
@@ -109,7 +124,14 @@ The step-by-step way, when you want more control:
 **`make refill` or files?** The refill job stores campaigns only in your
 database, which is good for play-testing. Files in
 `content/campaigns/generated/` get committed, so everyone (and the grader) gets
-them. Commit at least one per tier.
+them. Every tier needs at least 3 committed (section 1).
+
+**No Azure access?** Use your own AI subscription instead (Codex, Claude Code,
+or Gemini). It's free and needs no key: see section 7.
+
+```bash
+make stock-local BACKEND=claude
+```
 
 ---
 
@@ -180,8 +202,9 @@ az cognitiveservices model list -l northcentralus --query "[?kind=='OpenAI'].{na
 | :--- | :--- | :--- |
 | `make llm-smoke` | One tiny live call that proves the Azure setup works, and prints its cost | Human only |
 | `make generate-campaigns TIER=<tier> [COUNT=n] [RECORD=file]` | Generates campaigns with Azure and writes accepted ones to `content/campaigns/generated/<tier>/`. Prints every rejection with its reason, then the money left | Human only |
-| `make refill` | The background job that keeps each tier stocked (Compose service `refill`, profile `llm`) | Human only |
-| `make generate-local TIER=<tier> [COUNT=n] [OUT=dir] [RECORD=file]` | The same pipeline as a free dry run through `config/llm.toml` `[command]` (Codex). No Azure, no ledger | Anyone |
+| `make refill` | The background job that keeps each tier stocked, in the foreground (Compose service `refill`; `make up` also starts it, and it only generates in `live` mode) | Human only |
+| `make generate-local TIER=<tier> [BACKEND=codex\|claude\|gemini] [COUNT=n] [OUT=dir] [RECORD=file]` | The same pipeline, free, on a local AI tool (section 7). No Azure, no ledger | Anyone |
+| `make stock-local [BACKEND=...] [TIER=<tier>]` | Tops every tier (or one) up to 3 committed generated campaigns, free on a local AI tool | Anyone |
 | `make llm-spend` | Spend per model and job, and what's left under each cap | Anyone |
 | `make seed` | Loads the seeds and `content/campaigns/generated/` into the database. Generated files are validated in the runner, so the runner starts too | Anyone |
 | `make validate-campaigns` | Validates every committed campaign (CI runs this). Generated files play only in the runner | Anyone |
@@ -199,7 +222,7 @@ Edit these files yourself; no agent or code change is needed.
 | :--- | :--- | :--- |
 | `config/game.toml` | Each tier's stages, minutes per stage, starting lives, score multiplier; Run's `keys` turn rate | Restart the app (`make up` / `make dev`) |
 | `config/generation.toml` | Per-tier guidance, allowed input styles, size baselines, topic lists, retries, pool size, worked examples | The next generation run (the refill job rereads it every pass) |
-| `config/llm.toml` | Which deployment and model each job uses, reasoning effort, output limits, prices, spending caps, the dry-run command | The next generation run |
+| `config/llm.toml` | Which deployment and model each job uses, reasoning effort, output limits, prices, spending caps, the local tools for free generation (`[command]`) | The next generation run |
 | `config/prompts/*.md` | Every word sent to the LLM (Jinja templates) | The next generation run |
 
 ### Common changes
@@ -216,7 +239,8 @@ Edit these files yourself; no agent or code change is needed.
 | Use a different model for a job | `llm.toml` `[roles.<job>]` `deployment` and `model` (and a price for it) |
 | Spend less per campaign | Lower `reasoning_effort` (`minimal`, `low`, `medium`, `high`) or `max_output_tokens`, or use a cheaper model for `solver` |
 | Change the caps | `llm.toml` `[budget]`. For one run only: `LLM_TOTAL_BUDGET_USD` / `LLM_DAILY_BUDGET_USD` in the shell |
-| Keep more campaigns ready | `generation.toml` `[pool]` `fresh_per_tier` |
+| Keep more campaigns ready | `generation.toml` `[pool]` `fresh_per_tier` (then `make stock-local` so the committed stock matches) |
+| Use another local AI tool or model | `llm.toml` `[command]`: `backend` is the default; each `[command.backends.<name>]` has its command and, under `.roles`, its model per job |
 | Change the Overlord's voice or what the LLM is taught | `config/prompts/_voice.md`, `_contract.md`, `_check_api.md`, `_checks.md` |
 
 ### The prompt templates
@@ -280,36 +304,128 @@ a message naming the file.
 
 ---
 
-## 7. Dry runs on your Codex plan (free)
+## 7. Free generation on Codex, Claude Code, or Gemini (any OS)
 
-`make generate-local` runs the whole pipeline (plan, build, solver, and
-validation in the runner) with a local command instead of Azure. By default
-that command is:
+`make generate-local` and `make stock-local` run the whole pipeline (plan,
+build, solver, and validation in the runner) on an AI tool you already pay
+for, instead of Azure. Nothing touches the Azure credit or the ledger, and no
+key is needed. It works the same on macOS, Linux, and Windows.
 
+### What you need
+
+1. **Docker** running (the runner container validates every program).
+2. **Python 3.13** with the project's packages (`make setup`).
+3. **One** of these tools, installed and signed in:
+
+   | `BACKEND=` | Tool | Install, then sign in once | Models it uses (`config/llm.toml`) |
+   | :--- | :--- | :--- | :--- |
+   | `codex` (default) | OpenAI Codex CLI, on a ChatGPT plan | `npm install -g @openai/codex`, then `codex login` | The same model as Azure (`[roles]`, now gpt-5.6-terra), so its results predict live mode |
+   | `claude` | Claude Code, on a Claude plan | Install it (https://code.claude.com/docs), then run `claude` once and log in | Opus for plan and build, Sonnet for the solver (`[command.backends.claude.roles]`) |
+   | `gemini` | Gemini through the Antigravity CLI (`agy`), on a Google plan | Install Antigravity, then run `agy` once and sign in | Gemini 4 Hydrogen (`[command.backends.gemini.roles]`); `agy models` lists yours |
+
+   The tool must be on your `PATH`: `codex --version`, `claude --version`, or
+   `agy --help` works in a new terminal. On Windows, npm's `.cmd` launchers
+   are found automatically.
+
+### Commands
+
+Fill every tier up to its stock of 3 (only what's missing is generated):
+
+```bash
+make stock-local BACKEND=claude
 ```
-codex exec --skip-git-repo-check --ephemeral --sandbox read-only --model gpt-5.4-mini --output-schema {schema} --output-last-message {output} -
+
+One tier only:
+
+```bash
+make stock-local TIER=hard BACKEND=gemini
 ```
 
-- Use a model close to the Azure one (a mini for a mini deployment), so the
-  results predict what Azure will do. If your plan doesn't offer
-  `gpt-5.4-mini`, change `--model` in `config/llm.toml` `[command]`.
-- Try another tool for one run:
+One extra campaign, written outside the repo so nothing gets committed by
+accident:
 
-  ```bash
-  LLM_COMMAND='my-llm-cli --json' make generate-local TIER=easy
-  ```
+```bash
+make generate-local TIER=easy BACKEND=codex OUT=/tmp/us11-dry
+```
 
-  Without `{output}` in the command, the reply is read from stdout.
-- Write campaigns somewhere outside the repo so nothing gets committed by
-  accident:
+Leave out `BACKEND` to use the default (`config/llm.toml` `[command]`
+`backend`, Codex), or set `LLM_BACKEND` in your shell to change your own
+default.
 
-  ```bash
-  make generate-local TIER=beginner OUT=/tmp/us11-dry PYTHON=.venv/bin/python
-  ```
+**No `make`** (for example Windows PowerShell or cmd): start the runner, then
+call the script directly. Every `make` target above is a thin wrapper around
+it.
+
+```bash
+docker compose up -d --build --wait runner
+```
+
+```bash
+python scripts/generate_campaigns.py --local --backend claude --tier all --fill
+```
+
+`--tier` takes a tier name or `all`. `--fill` tops each tier up to the stock
+target instead of making `--count` campaigns. `--out DIR` writes elsewhere,
+and `--record FILE` saves every reply for replay tests.
+
+### How long it takes
+
+Each campaign is one plan call, then a build call and a solver call per stage
+(plus a retry for a failed stage). A call takes one to several minutes, so a
+Beginner campaign takes about 10 minutes and an Impossible one can take an
+hour. With `--fill`, each campaign still needed gets up to 3 tries. Run
+several tiers in separate terminals to go faster.
+
+### Changing a tool's command or models
+
+Each tool is a `[command.backends.<name>]` table in `config/llm.toml`:
+
+- `argv` is the command. `{model}` and `{effort}` become the job's model and
+  effort. `{schema}` and `{schema_json}` become the reply's JSON Schema (as a
+  file, or as text). `{output}` is a file the reply is read from, and
+  `{prompt}` a file holding the prompt, for tools that can't read stdin.
+- `roles` sets the model per job (`plan`, `build`, `solver`). Without it, the
+  Azure models in `[roles]` are used.
+- `reply_fields` names the fields where a tool's JSON wrapper puts the answer.
+
+The tool runs from an empty temporary folder, so it never reads this repo or
+its agent instructions, and it never gets the Azure variables. To try any
+other tool for one run, replace the whole command:
+
+```bash
+LLM_COMMAND='my-llm-cli --json' make generate-local TIER=easy
+```
+
+Without `{output}` in the command, the reply is read from stdout.
+
+When it's done, review what it wrote (section 9), commit it, and run
+`make seed` to load it into your database.
 
 ---
 
-## 8. Reviewing and committing generated campaigns
+## 8. Pre-production: keeping the stock with Azure credit
+
+The committed stock (section 1) means a new deployment never starts empty.
+After that, the refill job spends Azure credit to keep every tier at 3 as
+players use campaigns up. This is for the deployed game, run by a human:
+
+1. Give the deployment the live settings from section 3 as **secrets**, never
+   as a file in the repo: `LLM_MODE` set to `live`, `CONFIRM_LIVE` set to
+   `yes`, `AZURE_OPENAI_ENDPOINT`, and `AZURE_OPENAI_API_KEY`.
+2. Start the stack (`docker compose up -d`). The `refill` service starts with
+   it, checks every minute (`[pool] interval_seconds`), and generates only for
+   a tier that is short. Campaigns it accepts go straight into the database
+   and are shared by every player.
+3. Watch it with `docker compose logs -f refill`, and the spend with
+   `make llm-spend`. It pauses at the caps (`config/llm.toml` `[budget]`).
+   `LLM_TOTAL_BUDGET_USD` and `LLM_DAILY_BUDGET_USD` lower them for one
+   deployment.
+
+The web app itself never calls the LLM, so `web` keeps `LLM_MODE` at `fake`.
+
+---
+
+## 9. Reviewing and committing generated campaigns
 
 1. Generate (`make generate-campaigns`). Accepted files land in
    `content/campaigns/generated/<tier>/gen-<topic>-<hash>.json`.
@@ -323,11 +439,15 @@ codex exec --skip-git-repo-check --ephemeral --sandbox read-only --model gpt-5.4
 
 ---
 
-## 9. Troubleshooting
+## 10. Troubleshooting
 
 | Problem | Cause and fix |
 | :--- | :--- |
-| Runs always use the hand-written campaigns | There are no unplayed generated campaigns in **your** database yet. Run `make refill`, or `make generate-campaigns` and then `make seed` (section 2) |
+| Runs always use the hand-written campaigns | There are no unplayed generated campaigns in **your** database yet. Run `make seed` to load the committed stock, or generate more (sections 2 and 7) |
+| `make validate-campaigns` says a tier has too few generated campaigns | Every tier keeps 3 committed. Run `make stock-local TIER=<tier>` (section 7), review, and commit |
+| `'codex' isn't installed or isn't on PATH` | Install that tool and sign in (section 7), or pick another with `BACKEND=claude` or `BACKEND=gemini` |
+| A local tool's error says it isn't signed in | Run the tool by itself once (`codex login`, `claude`, or `agy`) and sign in |
+| `Can't locate revision identified by '0010_llm_usage'` | Your database ran this branch before `dev`'s US9 migration took the number 0010; this one is now `0011_llm_usage`. If you don't need the data: `make down`, then `docker volume rm rokostasks_postgres_data`, then `make up` |
 | `make refill` logs `pass stopped: live mode spends real money...` or `...needs AZURE_OPENAI_ENDPOINT and AZURE_OPENAI_API_KEY` | The live variables weren't exported in the terminal that ran `make refill` (section 3) |
 | `live mode spends real money: set CONFIRM_LIVE ...` | Export `CONFIRM_LIVE=yes` in that terminal |
 | `Daily cap: ... cap $10` / `Total cap: ...` | A cap was reached. Wait for tomorrow (the daily cap resets at UTC midnight), or raise it in `config/llm.toml` |

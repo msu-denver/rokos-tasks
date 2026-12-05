@@ -7,7 +7,7 @@ Everything a human tunes without touching code lives here. Edit a file, then fol
 | :--- | :--- | :--- |
 | [game.toml](game.toml) | Each tier's stage count, minutes per stage, starting lives, score multiplier. How many turns per second Run plays a `keys` stage. | Restart the app (`make up` / `make dev`). |
 | [generation.toml](generation.toml) | How the LLM writes campaigns: per-tier guidance, allowed input styles, size baselines, topic lists, retries, the refill pool size, and which seed stages it sees as examples. | The next generation run. The refill job reads it each pass. |
-| [llm.toml](llm.toml) | Which Azure deployment and model each job uses, reasoning effort, output limits, prices, the total and daily spending caps, and the command for free dry runs. | The next generation run. |
+| [llm.toml](llm.toml) | Which Azure deployment and model each job uses, reasoning effort, output limits, prices, the total and daily spending caps, and the local AI tools (Codex, Claude Code, Gemini) for free generation. | The next generation run. |
 | [prompts/](prompts/) | The exact text sent to the LLM (Jinja templates). | The next generation run. |
 
 ## Common changes
@@ -23,7 +23,8 @@ Everything a human tunes without touching code lives here. Edit a file, then fol
 | Use a cheaper or stronger model | `llm.toml` `[roles.<job>]`: `deployment` (the name you created in Azure) and `model` (for its price). Add a `[prices."<model>"]` entry for any new model, or live calls are refused. |
 | Spend less per campaign | Lower `reasoning_effort` or `max_output_tokens`, or use a cheaper `model` for `solver`. |
 | Change the spending caps | `llm.toml` `[budget]`. For one run only: `LLM_TOTAL_BUDGET_USD` / `LLM_DAILY_BUDGET_USD` in your shell. |
-| Keep more campaigns ready | `generation.toml` `[pool]` `fresh_per_tier`. |
+| Keep more campaigns ready | `generation.toml` `[pool]` `fresh_per_tier`, then `make stock-local` so every tier has that many committed. |
+| Use another local AI tool or model | `llm.toml` `[command]`: `backend` is the default, and each `[command.backends.<name>]` has its command and its model per job. |
 | Change the Overlord's voice or the rules the LLM is taught | `prompts/_voice.md`, `prompts/_contract.md`, `prompts/_check_api.md`, `prompts/_checks.md`. |
 
 ## The prompts
@@ -46,15 +47,15 @@ generation with a message naming the file. `{#- ... -#}` is a comment that is ne
 | :--- | :--- | :--- |
 | `fake` (default everywhere) | No generation. The game plays committed campaigns. | Nothing |
 | `replay` | Plays back recorded replies (`LLM_REPLAY_FILE`). Used by tests. | Nothing |
-| `command` | Pipes each prompt to `llm.toml` `[command]` (Codex by default). `make generate-local`. | Your Codex/ChatGPT plan, no Azure |
+| `command` | Pipes each prompt to a local AI tool from `llm.toml` `[command]`: Codex (default), Claude Code, or Gemini. `make generate-local`, `make stock-local`. | Your own AI plan, no Azure |
 | `live` | Calls Azure. Needs `CONFIRM_LIVE` set to `yes`, `AZURE_OPENAI_ENDPOINT`, and `AZURE_OPENAI_API_KEY` in the shell. Every call is priced, recorded, and capped. | Azure credit |
 
 ## Commands
 
 ```bash
-make runner db                                  # every generation command needs these
-make generate-local TIER=medium COUNT=1         # free dry run (Codex), writes to content/campaigns/generated/
-make generate-local TIER=hard OUT=/tmp/try      # dry run into a scratch folder instead
+make stock-local BACKEND=claude                 # free: top every tier up to 3 committed campaigns
+make generate-local TIER=medium BACKEND=gemini  # free: one more campaign, into content/campaigns/generated/
+make generate-local TIER=hard OUT=/tmp/try      # free, on Codex, into a scratch folder instead
 make llm-spend                                  # what has been spent, and what's left
 ```
 
@@ -72,14 +73,10 @@ make refill                                     # the background job that keeps 
 Accepted campaigns land in `content/campaigns/generated/<tier>/`. Play them, then commit the
 good ones: `make seed` loads them, and `make validate-campaigns` (and CI) checks them on every PR.
 
-## Dry runs with Codex
+## Free generation on a local AI tool
 
-`[command]` in `llm.toml` runs `codex exec` with `--output-schema` so Codex must answer in the
-same JSON shape Azure does. Set `--model` to the closest model your ChatGPT plan offers to the
-one in `[roles]` (a mini model for a mini deployment). To try Gemini or anything else for one run:
-
-```bash
-LLM_COMMAND='my-llm-cli --json' make generate-local TIER=easy
-```
-
-Without `{output}` in the command, the reply is read from stdout.
+`[command]` in `llm.toml` has one backend per tool: `codex` (the default, on the same model as
+Azure), `claude` (Claude Code), and `gemini` (the Antigravity CLI, `agy`). Pick one with
+`BACKEND=` on the `make` command. Each must answer in the same JSON shape Azure does. Setup,
+models, running without `make` on Windows, and replacing the command with `LLM_COMMAND` are in
+[HOW_TO_CONFIG.md section 7](../HOW_TO_CONFIG.md#7-free-generation-on-codex-claude-code-or-gemini-any-os).
