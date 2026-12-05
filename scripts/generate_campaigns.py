@@ -185,8 +185,14 @@ def save(result: GenerationResult, out_dir: Path) -> Path:
         suffix=".tmp",
         delete=False,
     ) as file:
-        file.write(json.dumps(result.campaign, indent=2) + "\n")
-    os.replace(file.name, path)
+        temp = Path(file.name)
+        try:
+            file.write(json.dumps(result.campaign, indent=2) + "\n")
+        except BaseException:
+            file.close()
+            temp.unlink()
+            raise
+    os.replace(temp, path)
     return path
 
 

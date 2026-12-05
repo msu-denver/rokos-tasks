@@ -214,6 +214,22 @@ def test_save_never_writes_through_a_hard_link(tmp_path: Path) -> None:
     assert list(path.parent.iterdir()) == [path]
 
 
+def test_save_leaves_no_temp_file_when_writing_fails(tmp_path: Path) -> None:
+    """A failed write removes its temp file and keeps the old campaign."""
+    result = GenerationResult(Difficulty.BEGINNER, "Dice", CAMPAIGN)
+    first = generate_campaigns.save(result, tmp_path)
+    with (
+        patch.object(
+            generate_campaigns.json, "dumps", side_effect=OSError("disk full")
+        ),
+        pytest.raises(OSError, match="disk full"),
+    ):
+        generate_campaigns.save(result, tmp_path)
+
+    assert list(first.parent.iterdir()) == [first]
+    assert json.loads(first.read_text(encoding="utf-8")) == CAMPAIGN
+
+
 def test_generate_refuses_a_tier_folder_linked_into_seeds(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
