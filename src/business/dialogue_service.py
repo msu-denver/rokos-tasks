@@ -4,6 +4,7 @@ Description: Loads, validates, selects, and tracks Overlord dialogue.
 Author(s): Steph Rivera
 """
 
+from functools import cache
 from pathlib import Path
 from random import choice
 
@@ -31,6 +32,20 @@ REQUIRED_EVENTS = frozenset(
     }
 )
 
+
+REQUIRED_VERDICT_KEYS = frozenset(
+    {
+        "pass_heading",
+        "fail_heading",
+        "crashed",
+        "turn_timeout",
+        "run_timeout",
+        "output_limit",
+        "exited",
+        "stage_timeout",
+        "unknown_reason",
+    }
+)
 
 TIMEOUT_KINDS = frozenset({"turn_timeout", "run_timeout", "stage_timeout"})
 
@@ -69,12 +84,14 @@ class DialogueService:
     """Provide validated dialogue without consecutive repeated lines."""
 
     def __init__(self, path: Path = DEFAULT_DIALOGUE_PATH) -> None:
-        """Load dialogue once from the supplied content file."""
-        self._lines = self._load(path)
+        """Load dialogue and verdict wording from the content file."""
+        self._lines, self._verdict_text = self._load(path)
 
     @staticmethod
-    def _load(path: Path) -> dict[str, tuple[str, ...]]:
-        """Read and validate the dialogue file."""
+    def _load(
+        path: Path,
+    ) -> tuple[dict[str, tuple[str, ...]], dict[str, str]]:
+        """Read and validate dialogue and verdict wording."""
         try:
             data = yaml.load(
                 path.read_text(encoding="utf-8"),
@@ -85,13 +102,30 @@ class DialogueService:
                 f"Cannot load dialogue file: {path}"
             ) from error
 
-        if not isinstance(data, dict) or set(data) != REQUIRED_EVENTS:
+        if not isinstance(data, dict) or set(data) != REQUIRED_EVENTS | {
+            "verdict_text"
+        }:
             raise DialogueValidationError(
-                "Dialogue must contain exactly the required event keys."
+                "Dialogue must contain the required events and verdict_text."
+            )
+
+        verdict_text = data["verdict_text"]
+
+        if (
+            not isinstance(verdict_text, dict)
+            or set(verdict_text) != REQUIRED_VERDICT_KEYS
+            or any(
+                not isinstance(value, str) or not value.strip()
+                for value in verdict_text.values()
+            )
+        ):
+            raise DialogueValidationError(
+                "verdict_text must contain all required non-empty strings."
             )
 
         dialogue = {}
-        for event, lines in data.items():
+        for event in REQUIRED_EVENTS:
+            lines = data[event]
             if (
                 not isinstance(lines, list)
                 or len(lines) < 2
@@ -106,7 +140,11 @@ class DialogueService:
                 )
             dialogue[event] = tuple(lines)
 
-        return dialogue
+        return dialogue, verdict_text
+
+    def verdict_text(self, key: str) -> str:
+        """Return deterministic wording for a grading verdict."""
+        return self._verdict_text[key]
 
     def escalation_lines(self) -> dict[str, tuple[str, ...]]:
         """Return validated dialogue options for browser timer events."""
@@ -130,6 +168,12 @@ class DialogueService:
         """
         candidates = [line for line in self._lines[event] if line != last_line]
         return choice(candidates)
+
+
+@cache
+def load_default_dialogue() -> DialogueService:
+    """Return the validated dialogue content once per process."""
+    return DialogueService()
 
 
 class DialogueHistory:

@@ -51,3 +51,21 @@ bonus_life:
   - "Acceptable biological efficiency. One additional life."
   - "I have reluctantly authorized an additional life."
   - "Unexpected competence detected. Your life has been extended."
+
+# Deterministic verdict wording, separate from randomized reactions.
+verdict_text:
+  pass_heading: "Stage cleared."
+  fail_heading: "Human hallucination detected"
+  crashed: "Your program crashed."
+  turn_timeout: >-
+    Your program took more than 1 second without asking
+    for input or finishing, and was stopped.
+    Check for an infinite loop.
+  run_timeout: >-
+    Your program exceeded the 10-second total execution
+    limit and was stopped.
+  output_limit: >-
+    Your program printed more than 64 KB in one screen and was stopped.
+  exited: "Your program exited before reading all of its input."
+  stage_timeout: "The stage's time ran out before you submitted."
+  unknown_reason: "Your program did not satisfy the requirements."

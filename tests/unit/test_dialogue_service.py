@@ -17,6 +17,13 @@ from src.business.dialogue_service import (
     DialogueValidationError,
     event_for_verdict,
 )
+from src.business.game_service import STAGE_TIMEOUT
+from src.business.grading_service import (
+    FAIL,
+    PASS,
+    REASON_TEXT,
+    UNKNOWN_REASON,
+)
 
 EVENTS = (
     "stage_start",
@@ -121,7 +128,7 @@ def test_invalid_yaml(tmp_path: Path, content: str) -> None:
     ],
 )
 def test_invalid_event_lines(tmp_path: Path, lines: list | str) -> None:
-    data = {event: ["First line.", "Second line."] for event in EVENTS}
+    data = yaml.safe_load(DEFAULT_DIALOGUE_PATH.read_text(encoding="utf-8"))
     data["stage_start"] = lines
 
     path = tmp_path / "overlord.yaml"
@@ -287,3 +294,75 @@ def test_escalation_lines_preserve_service_content() -> None:
     lines["pressure"] = ("Replacement.",)
 
     assert service.escalation_lines() == original
+
+
+def test_verdict_wording_matches_content() -> None:
+    """Verify grading uses the configured YAML wording."""
+    data = yaml.safe_load(DEFAULT_DIALOGUE_PATH.read_text(encoding="utf-8"))
+    wording = data["verdict_text"]
+    service = DialogueService()
+
+    for key, value in wording.items():
+        assert service.verdict_text(key) == value
+
+    assert PASS == wording["pass_heading"]
+    assert FAIL == wording["fail_heading"]
+    assert UNKNOWN_REASON == wording["unknown_reason"]
+    assert STAGE_TIMEOUT.reason == wording["stage_timeout"]
+
+    for kind, text in REASON_TEXT.items():
+        assert text == wording[kind]
+
+
+def test_missing_verdict_text(tmp_path: Path) -> None:
+    """Reject dialogue without the required verdict wording."""
+    data = yaml.safe_load(DEFAULT_DIALOGUE_PATH.read_text(encoding="utf-8"))
+    del data["verdict_text"]
+
+    path = tmp_path / "overlord.yaml"
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
+
+    with pytest.raises(DialogueValidationError, match="verdict_text"):
+        DialogueService(path)
+
+
+@pytest.mark.parametrize("value", ["", "   ", 123, None, ["Invalid."]])
+def test_invalid_verdict_wording(tmp_path: Path, value: object) -> None:
+    """Reject empty or non-string verdict wording."""
+    data = yaml.safe_load(DEFAULT_DIALOGUE_PATH.read_text(encoding="utf-8"))
+    data["verdict_text"]["crashed"] = value
+
+    path = tmp_path / "overlord.yaml"
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
+
+    with pytest.raises(DialogueValidationError, match="verdict_text"):
+        DialogueService(path)
+
+
+@pytest.mark.parametrize("extra_key", [True, False])
+def test_invalid_verdict_keys(tmp_path: Path, extra_key: bool) -> None:
+    """Reject unexpected or missing verdict wording keys."""
+    data = yaml.safe_load(DEFAULT_DIALOGUE_PATH.read_text(encoding="utf-8"))
+
+    if extra_key:
+        data["verdict_text"]["unexpected"] = "Unexpected wording."
+    else:
+        del data["verdict_text"]["crashed"]
+
+    path = tmp_path / "overlord.yaml"
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
+
+    with pytest.raises(DialogueValidationError, match="verdict_text"):
+        DialogueService(path)
+
+
+def test_verdict_text_requires_mapping(tmp_path: Path) -> None:
+    """Reject a verdict section that is not a mapping."""
+    data = yaml.safe_load(DEFAULT_DIALOGUE_PATH.read_text(encoding="utf-8"))
+    data["verdict_text"] = ["Invalid section."]
+
+    path = tmp_path / "overlord.yaml"
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
+
+    with pytest.raises(DialogueValidationError, match="verdict_text"):
+        DialogueService(path)

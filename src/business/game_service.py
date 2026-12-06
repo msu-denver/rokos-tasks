@@ -13,6 +13,7 @@ from src.business.difficulty import Difficulty
 from src.business.feedback_policy import FeedbackPolicy
 from src.business.grading_service import (
     FAIL,
+    STAGE_TIMEOUT_REASON,
     GradingService,
     RunFinishedError,
     Verdict,
@@ -31,7 +32,7 @@ STAGE_TIMEOUT = Verdict(
     passed=False,
     heading=FAIL,
     kind="stage_timeout",
-    reason="The stage's time ran out before you submitted.",
+    reason=STAGE_TIMEOUT_REASON,
     turn=0,
     inputs=(),
     last_screen=None,

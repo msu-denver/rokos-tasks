@@ -10,30 +10,30 @@ Author(s): Richard Hall, Tyler Black, Steph Rivera
 import re
 from dataclasses import dataclass
 
+from src.business.dialogue_service import load_default_dialogue
 from src.business.runner_client import RunnerClient
 from src.data.repositories.run_repository import RunRepository
 
 MAX_CODE_BYTES = 64 * 1024
-PASS = "Stage cleared."
-FAIL = "Human hallucination detected"
+
+_dialogue = load_default_dialogue()
+
+PASS = _dialogue.verdict_text("pass_heading")
+FAIL = _dialogue.verdict_text("fail_heading")
 
 REASON_TEXT = {
-    "crashed": "Your program crashed.",
-    "turn_timeout": (
-        "Your program took more than 1 second without asking "
-        "for input or finishing, and was stopped. "
-        "Check for an infinite loop."
-    ),
-    "run_timeout": (
-        "Your program exceeded the 10-second total execution "
-        "limit and was stopped."
-    ),
-    "output_limit": (
-        "Your program printed more than 64 KB in one screen and was stopped."
-    ),
-    "exited": ("Your program exited before reading all of its input."),
+    kind: _dialogue.verdict_text(kind)
+    for kind in (
+        "crashed",
+        "turn_timeout",
+        "run_timeout",
+        "output_limit",
+        "exited",
+    )
 }
-UNKNOWN_REASON = "Your program did not satisfy the requirements."
+
+UNKNOWN_REASON = _dialogue.verdict_text("unknown_reason")
+STAGE_TIMEOUT_REASON = _dialogue.verdict_text("stage_timeout")
 # The runner's slot folder means nothing to the player; their file is
 # main.py. Only traceback location lines are rewritten, never the
 # player's own messages.
