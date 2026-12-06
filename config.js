@@ -8,6 +8,7 @@ Author(s): Tyler Black
 window.ROKOS_WAKE = {
   wakeUrl: "https://rokos-wake-31fd14.azurewebsites.net/api/wake",
   siteUrl: "https://rokos-tasks.northcentralus.cloudapp.azure.com",
-  // About how long the server takes to wake, measured on the real VM.
-  resumeSeconds: 45,
+  // Time constant for the VM's part of the bar. Measured 2026-12-06: the
+  // VM runs 17 s after the wake call and the game answers at 40 s.
+  resumeSeconds: 15,
 };
