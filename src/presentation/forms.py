@@ -23,3 +23,10 @@ class LoginForm(FlaskForm):
     username = StringField("Username")
     password = PasswordField("Password")
     submit = SubmitField("Log In")
+
+
+class BudgetForm(FlaskForm):
+    """Collect daily and total budget caps as submitted strings."""
+
+    daily_usd = StringField("Daily cap (USD)")
+    total_usd = StringField("Total cap (USD)")

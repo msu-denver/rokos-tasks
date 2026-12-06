@@ -15,7 +15,11 @@ from src.business.difficulty import Difficulty
 from src.business.llm import schemas, settings
 from src.business.llm.budget import ModelPrice
 
-BUDGET_VARS = ("LLM_TOTAL_BUDGET_USD", "LLM_DAILY_BUDGET_USD")
+BUDGET_VARS = (
+    "LLM_TOTAL_BUDGET_USD",
+    "LLM_DAILY_BUDGET_USD",
+    "LLM_BUDGET_CEILING_USD",
+)
 
 
 @pytest.fixture(autouse=True)
@@ -44,6 +48,7 @@ def test_real_llm_settings() -> None:
     config = settings.load_llm_settings()
     assert config.total_budget_usd == 85.0
     assert config.daily_budget_usd == 10.0
+    assert config.ceiling_usd == 85.0
     assert config.live_timeout_seconds == 600.0
     assert config.command_timeout_seconds == 900.0
     assert config.command_settings.backend == "codex"
@@ -345,4 +350,49 @@ def test_budget_override_must_be_finite_dollars(
     """A NaN, infinite, or negative cap would never stop spending."""
     monkeypatch.setenv("LLM_TOTAL_BUDGET_USD", value)
     with pytest.raises(ConfigError, match="number of dollars"):
+        settings.load_llm_settings()
+
+
+def test_budget_ceiling_clamps_both_overrides(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Clamp both effective caps to the configured ceiling."""
+    monkeypatch.setenv(BUDGET_VARS[0], "90")
+    monkeypatch.setenv(BUDGET_VARS[1], "15")
+    monkeypatch.setenv(BUDGET_VARS[2], "12.34")
+    config = settings.load_llm_settings()
+    assert config.ceiling_usd == 12.34
+    assert config.total_budget_usd == config.daily_budget_usd == 12.34
+
+
+def test_budget_ceiling_defaults_to_toml_total(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Use the TOML total even when the total cap has an env override."""
+    monkeypatch.setenv(BUDGET_VARS[0], "100")
+    config = settings.load_llm_settings()
+    assert config.total_budget_usd == config.ceiling_usd == 85.0
+
+
+@pytest.mark.parametrize("raw", ["bad", "nan", "inf", "-1", "1000.01"])
+def test_invalid_budget_ceiling(
+    monkeypatch: pytest.MonkeyPatch, raw: str
+) -> None:
+    """Reject invalid ceiling values before constructing settings."""
+    monkeypatch.setenv(BUDGET_VARS[2], raw)
+    with pytest.raises(ConfigError, match=BUDGET_VARS[2]):
+        settings.load_llm_settings()
+
+
+@pytest.mark.parametrize(
+    ("name", "current"), [("total_usd", 85.0), ("daily_usd", 10.0)]
+)
+def test_config_caps_above_maximum(
+    copied_config: Path, name: str, current: float
+) -> None:
+    """Reject an oversized TOML cap even if it would be clamped."""
+    _replace(
+        copied_config / "llm.toml", f"{name} = {current}", f"{name} = 1000.01"
+    )
+    with pytest.raises(ConfigError, match=f"{name} must be at most 1000"):
         settings.load_llm_settings()

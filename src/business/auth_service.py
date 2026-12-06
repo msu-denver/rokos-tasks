@@ -58,6 +58,10 @@ class RegistrationError(Exception):
         self.errors = errors
 
 
+class AdminProvisioningError(ValueError):
+    """The username or supplied administrator hash failed validation."""
+
+
 class AuthService:
     """Authentication service providing registration and validation logic."""
 
@@ -127,6 +131,35 @@ class AuthService:
             raise RegistrationError(
                 {"username": USERNAME_TAKEN_ERROR}
             ) from err
+
+    def upsert_admin(self, username: str, password_hash: str) -> User:
+        """Create or promote an admin using a supplied Werkzeug hash."""
+        if not USERNAME_PATTERN.fullmatch(username):
+            raise AdminProvisioningError(USERNAME_FORMAT_ERROR)
+        if not password_hash.startswith(("scrypt:", "pbkdf2:")):
+            raise AdminProvisioningError(
+                "A Werkzeug password hash is required."
+            )
+
+        repo = self._user_repository
+        user = repo.get_by_username(username)
+        if user is None:
+            candidate = User(
+                username=username, password_hash=password_hash, is_admin=True
+            )
+            try:
+                user = repo.add(candidate)
+            except DuplicateUsernameError:
+                # Registration may have claimed the username since lookup.
+                user = repo.get_by_username(username)
+                if user is None:
+                    raise AdminProvisioningError(
+                        "Could not save the administrator."
+                    ) from None
+        user.password_hash = password_hash
+        user.is_admin = True
+        repo.commit()
+        return user
 
     def authenticate(self, username: str, password: str) -> User | None:
         """Authenticate user credentials case-insensitively.

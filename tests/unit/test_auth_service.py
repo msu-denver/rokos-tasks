@@ -5,9 +5,14 @@ Description: Unit tests for AuthService validation rules, password hashing,
 Author(s): Tyler Black
 """
 
+import io
+from unittest.mock import Mock
+
 import pytest
+from sqlalchemy.exc import SQLAlchemyError
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from scripts import create_admin
 from src.business.auth_service import (
     AuthService,
     RegistrationError,
@@ -391,3 +396,117 @@ def test_is_safe_redirect_rejects_parsed_scheme_or_netloc(
         "src.business.auth_service.urlsplit", lambda _url: fake_result
     )
     assert is_safe_redirect("/start") is False
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_upsert_admin(existing: bool) -> None:
+    """Create or promote an account, replacing any old password hash."""
+    user = User(id=7, username="Operator", password_hash="old", is_admin=False)
+    repo = FakeUserRepository([user] if existing else [])
+    password_hash = generate_password_hash("replacement123")
+    admin = AuthService(repo).upsert_admin("operator", password_hash)
+    assert repo.get_by_username("OPERATOR") is admin
+    assert admin.is_admin is True
+    assert admin.password_hash == password_hash
+    assert repo.commit_count == 1
+    if existing:
+        assert admin is user
+
+
+@pytest.mark.parametrize(
+    ("username", "password_hash", "message"),
+    [
+        ("invalid.name", "scrypt:dummy", "Username must be"),
+        ("Valid_Name", "plaintext", "Werkzeug password hash"),
+    ],
+)
+def test_upsert_admin_rejects_invalid_input(
+    username: str, password_hash: str, message: str
+) -> None:
+    """Reject malformed inputs before writing to the repository."""
+    repo = Mock(spec=FakeUserRepository)
+    with pytest.raises(ValueError, match=message):
+        AuthService(repo).upsert_admin(username, password_hash)
+    assert not repo.mock_calls
+
+
+def test_upsert_admin_handles_concurrent_registration() -> None:
+    """Promote the user that won a concurrent username insertion."""
+    user = User(username="Operator", password_hash="old", is_admin=False)
+    repo = Mock(spec=FakeUserRepository)
+    repo.get_by_username.side_effect = (None, user)
+    repo.add.side_effect = DuplicateUsernameError("duplicate")
+    assert AuthService(repo).upsert_admin("operator", "scrypt:fake") is user
+    assert user.is_admin is True
+    assert user.password_hash == "scrypt:fake"
+    repo.commit.assert_called_once_with()
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_create_admin_main_saves_account(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    existing: bool,
+) -> None:
+    """Read a hash from stdin and create or promote the requested user."""
+    initial = User(username="operator", password_hash="old", is_admin=False)
+    repo = FakeUserRepository([initial] if existing else [])
+    database = Mock()
+    monkeypatch.setattr(create_admin, "db", database)
+    monkeypatch.setattr(
+        create_admin, "build_auth_service", lambda: AuthService(repo)
+    )
+    monkeypatch.setenv("DATABASE_URL", "postgresql://test.invalid/test")
+    password_hash = generate_password_hash("test-password", method="pbkdf2")
+    monkeypatch.setattr(
+        create_admin.sys, "stdin", io.StringIO(password_hash + "\n")
+    )
+
+    assert create_admin.main(["operator"]) == 0
+    user = repo.get_by_username("operator")
+    assert user is not None and user.is_admin
+    assert user.password_hash == password_hash
+    if existing:
+        assert user is initial
+    database.init.assert_called_once_with("postgresql://test.invalid/test")
+    database.remove.assert_called_once_with()
+    captured = capsys.readouterr()
+    assert password_hash not in captured.out + captured.err
+
+
+def test_create_admin_main_rejects_plaintext(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Reject plaintext read from stdin and keep it out of CLI output."""
+    monkeypatch.setenv("DATABASE_URL", "postgresql://test.invalid/test")
+    monkeypatch.setattr(create_admin, "db", Mock())
+    repo = Mock(spec=FakeUserRepository)
+    monkeypatch.setattr(
+        create_admin, "build_auth_service", lambda: AuthService(repo)
+    )
+    monkeypatch.setattr(
+        create_admin.sys, "stdin", io.StringIO("secret-plaintext")
+    )
+    assert create_admin.main(["operator"]) == 2
+    captured = capsys.readouterr()
+    assert "Werkzeug password hash" in captured.err
+    assert "secret-plaintext" not in captured.out + captured.err
+    assert not repo.mock_calls
+
+
+def test_create_admin_main_hides_db_error(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Hide database exception details that might include the password hash."""
+    monkeypatch.setenv("DATABASE_URL", "postgresql://test.invalid/test")
+    database = Mock()
+    monkeypatch.setattr(create_admin, "db", database)
+    service = Mock(spec=AuthService)
+    service.upsert_admin.side_effect = SQLAlchemyError("scrypt:dummy")
+    monkeypatch.setattr(create_admin, "build_auth_service", lambda: service)
+    monkeypatch.setattr(create_admin.sys, "stdin", io.StringIO("scrypt:dummy"))
+    assert create_admin.main(["operator"]) == 1
+    captured = capsys.readouterr()
+    assert "Could not save the administrator." in captured.err
+    assert "scrypt:dummy" not in captured.out + captured.err
+    database.remove.assert_called_once_with()
