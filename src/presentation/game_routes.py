@@ -16,14 +16,21 @@ from flask import (
     redirect,
     render_template,
     request,
+    session,
     url_for,
 )
 from flask_login import current_user, login_required
 from werkzeug.wrappers import Response
 
 from src.business.campaign_selector import NoCampaignAvailableError
-from src.business.difficulty import Difficulty
+from src.business.dialogue_service import (
+    DialogueHistory,
+    event_for_verdict,
+)
+from src.business.difficulty import Difficulty, keys_turns_per_second
+from src.business.feedback_policy import FeedbackPolicy
 from src.business.game_service import (
+    STAGE_TIMEOUT,
     ActiveRunExistsError,
     GameService,
     RunNotFoundError,
@@ -38,7 +45,10 @@ from src.business.runner_client import (
     CheckScriptBrokenError,
     RunnerUnavailableError,
 )
-from src.business.service_factory import build_game_service
+from src.business.service_factory import (
+    build_dialogue_service,
+    build_game_service,
+)
 
 game_blueprint = Blueprint("game", __name__)
 logger = logging.getLogger(__name__)
@@ -46,6 +56,19 @@ logger = logging.getLogger(__name__)
 # Placeholder wording until the PO decides; US10 moves it to dialogue.
 UNAVAILABLE = "Grading is unavailable. This submit didn't count."
 STALE = "This page is out of date."
+
+DIALOGUE_SESSION_KEY = "overlord_dialogue"
+
+
+def _dialogue_history(run_id: int) -> DialogueHistory:
+    state = session.get(DIALOGUE_SESSION_KEY, {})
+    if state.get("run_id") != run_id:
+        state = {"run_id": run_id}
+    return DialogueHistory(build_dialogue_service(), state)
+
+
+def _save_dialogue(history: DialogueHistory) -> None:
+    session[DIALOGUE_SESSION_KEY] = history.state
 
 
 def _render_start(game: GameService, error: str | None = None) -> str:
@@ -103,23 +126,63 @@ def create_run() -> Response | str:
 def play(run_id: int) -> Response | str:
     """Show the current stage or the result of the player's run."""
     game = build_game_service()
+    dialogue = build_dialogue_service()
+
     try:
-        game.expire_overdue_stage(current_user.id, run_id)
+        expired = game.expire_overdue_stage(current_user.id, run_id)
         stage = game.get_stage_view(current_user.id, run_id)
-        stage = game.get_stage_view(current_user.id, run_id)
+        history = _dialogue_history(run_id)
+        result = None
+        lines = []
+        initial_verdict = None
+
         if stage is None:
             result = game.get_result_view(current_user.id, run_id)
-            return render_template(
-                "game/play.html", stage=None, result=result, run_id=run_id
+
+            if result is not None:
+                if expired:
+                    lines.append(history.line_for("fail_timeout"))
+                lines = history.finish(result.status, lines)
+                saved_run = session.get(DIALOGUE_SESSION_KEY, {}).get("run_id")
+                if saved_run in (None, run_id):
+                    _save_dialogue(history)
+        else:
+            lines.append(history.stage_start(stage.number))
+
+            if expired:
+                lines.append(history.line_for("fail_timeout"))
+
+            _save_dialogue(history)
+
+        if expired:
+            difficulty = (
+                stage.difficulty if stage is not None else result.difficulty
             )
+            initial_verdict = FeedbackPolicy.for_tier(difficulty).serialize(
+                STAGE_TIMEOUT
+            )
+
     except RunNotFoundError:
         abort(404)
 
     response = make_response(
-        render_template("game/play.html", stage=stage, run_id=run_id)
+        render_template(
+            "game/play.html",
+            stage=stage,
+            result=result,
+            run_id=run_id,
+            overlord_lines=lines,
+            initial_verdict=initial_verdict,
+            escalation_lines=(
+                dialogue.escalation_lines() if stage is not None else {}
+            ),
+            keys_turns_per_second=keys_turns_per_second(),
+        )
     )
+
     response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
     response.headers["Cross-Origin-Embedder-Policy"] = "require-corp"
+    response.headers["Cache-Control"] = "no-store"
 
     return response
 
@@ -151,6 +214,7 @@ def submit() -> tuple[Response, int]:
         abort(400)
 
     game = build_game_service(current_app.config["RUNNER_URL"])
+    build_dialogue_service()
     try:
         result = game.submit_stage(
             current_user.id, run_id, code, stage, auto=auto
@@ -170,4 +234,23 @@ def submit() -> tuple[Response, int]:
     ):
         logger.exception("grading failed for run %s", run_id)
         return _message(HTTPStatus.SERVICE_UNAVAILABLE, UNAVAILABLE)
-    return jsonify(result.to_dict()), HTTPStatus.OK
+    history = _dialogue_history(run_id)
+    event = event_for_verdict(result.verdict.kind)
+    line = history.line_for(event)
+
+    body = result.to_dict()
+    body["overlord_line"] = line
+
+    if result.verdict.passed:
+        body["verdict"]["heading"] = line
+
+    if result.next_stage is not None:
+        body["stage_start_line"] = history.stage_start(
+            result.next_stage.number
+        )
+
+    if result.run.status in ("won", "lost"):
+        history.finish(result.run.status, [line])
+
+    _save_dialogue(history)
+    return jsonify(body), HTTPStatus.OK

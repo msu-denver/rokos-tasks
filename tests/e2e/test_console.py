@@ -273,10 +273,13 @@ def test_wide_output_scrolls_inside_the_console(
     browser.execute_script(
         """
         const verdict = document.querySelector('[data-testid=game-verdict]');
+        const screen = verdict.querySelector(
+            '[data-testid=game-verdict-screen]');
         const frame = verdict.querySelector(
             '[data-testid=game-verdict-frame]');
         frame.textContent = 'O'.repeat(2000);
         frame.hidden = false;
+        screen.hidden = false;
         verdict.hidden = false;
         """
     )

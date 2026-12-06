@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from src.data.models.game_run import GameRun
 from tests.conftest import requires_host_play
 from tests.e2e.support import (
+    PASS_LINES,
     TRAFFIC,
     VERDICT_SECONDS,
     selector,
@@ -75,7 +76,7 @@ def test_pass_opens_the_next_stage_with_the_checkpoint(
     assert prompt.startswith(PONG["stages"][1]["prompt"][:40])
     assert _editor_code(browser) == PONG_STAGE_1
     heading = browser.find_element(*selector("game-verdict-heading"))
-    assert heading.text == "PASS"
+    assert heading.text in PASS_LINES
     run = db_session.scalars(
         select(GameRun).where(GameRun.id == _run_id(browser))
     ).one()

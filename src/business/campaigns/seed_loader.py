@@ -1,7 +1,11 @@
 """
 File: seed_loader.py
-Description: Validates and loads seed campaign files into the database.
-    Only trusted seed content may use the local validation player.
+Description: Validates and loads campaign files into the database: the
+    hand-written seeds and the generated campaigns committed under
+    content/campaigns/generated/. Only hand-written seeds may use the local
+    validation player; anything an LLM wrote is validated in the runner
+    (pass a runner-backed player), and campaigns fresh from the pipeline
+    are stored with save_validated after the runner accepted them.
 Author(s): Tyler Black, Steph Rivera
 """
 
@@ -36,6 +40,11 @@ class UntrustedCampaignError(ValueError):
     """An untrusted campaign was loaded without a runner-backed player."""
 
 
+# Only hand-written seeds may be played on the host. LLM-written code runs
+# only in the runner sandbox (US11 AC6), even after a human reviewed it.
+TRUSTED_FILE_SOURCES = ("seed",)
+
+
 class SeedLoader:
     """Service that validates seed files and persists them via repository."""
 
@@ -49,6 +58,7 @@ class SeedLoader:
         slug: str,
         source: str = "seed",
         player: CheckPlayer | None = None,
+        replay: bool = True,
     ) -> Campaign:
         """Validate and upsert a campaign from a data dictionary.
 
@@ -59,6 +69,9 @@ class SeedLoader:
             player: Plays the campaign's programs during validation.
                 Required for anything but a hand-written seed, because
                 the default player runs programs on this host unsandboxed.
+            replay: Play the programs. False runs only the checks that
+                don't play one, for committed files that CI already
+                played in full (``make validate-campaigns``).
 
         Returns:
             The persisted Campaign instance.
@@ -67,8 +80,28 @@ class SeedLoader:
             UntrustedCampaignError: If a non-seed campaign has no player.
             CampaignValidationError: If validation fails.
         """
+        if replay:
+            errors = self._replay_errors(data, slug, source, player)
+        else:
+            errors = CampaignValidator.validate_structure(data, filename=slug)
+        if errors:
+            raise CampaignValidationError(errors)
+        return self.save_validated(data, slug, source)
+
+    @staticmethod
+    def _replay_errors(
+        data: dict[str, Any],
+        slug: str,
+        source: str,
+        player: CheckPlayer | None,
+    ) -> list[str]:
+        """Return the validation errors, playing the campaign's programs.
+
+        Raises:
+            UntrustedCampaignError: If a non-seed campaign has no player.
+        """
         if player is None:
-            if source != "seed":
+            if source not in TRUSTED_FILE_SOURCES:
                 raise UntrustedCampaignError(
                     f"a {source} campaign must be validated in the runner"
                 )
@@ -87,9 +120,24 @@ class SeedLoader:
             errors = CampaignValidator.validate(
                 data, filename=slug, player=player
             )
-        if errors:
-            raise CampaignValidationError(errors)
+        return errors
 
+    def save_validated(
+        self, data: dict[str, Any], slug: str, source: str
+    ) -> Campaign:
+        """Upsert a campaign that already passed every validation check.
+
+        Only call this with a campaign the validator accepted, such as one
+        the generation pipeline validated in the runner sandbox.
+
+        Args:
+            data: The validated campaign dictionary.
+            slug: Unique slug identifier for the campaign.
+            source: Campaign origin, for example ``"generated"``.
+
+        Returns:
+            The persisted Campaign instance.
+        """
         canonical_json = json.dumps(data, sort_keys=True)
         content_hash = hashlib.sha256(canonical_json.encode()).hexdigest()
 
@@ -115,7 +163,13 @@ class SeedLoader:
 
         return self._repo.upsert(campaign)
 
-    def load_file(self, path: Path | str) -> Campaign:
+    def load_file(
+        self,
+        path: Path | str,
+        source: str = "seed",
+        player: CheckPlayer | None = None,
+        replay: bool = True,
+    ) -> Campaign:
         """Load a single campaign JSON file into the database.
 
         The slug is generated as '<tier>/<file stem>'
@@ -123,6 +177,9 @@ class SeedLoader:
 
         Args:
             path: Path to the campaign JSON file.
+            source: ``"seed"`` or ``"generated"`` (a committed file).
+            player: Plays the programs; required for generated files.
+            replay: Play the programs (see ``load_campaign_data``).
 
         Returns:
             The persisted Campaign instance.
@@ -135,13 +192,24 @@ class SeedLoader:
             if isinstance(difficulty, str):
                 tier = difficulty
         slug = f"{tier}/{file_path.stem}"
-        return self.load_campaign_data(data, slug=slug, source="seed")
+        return self.load_campaign_data(
+            data, slug=slug, source=source, player=player, replay=replay
+        )
 
-    def load_directory(self, directory: Path | str) -> list[Campaign]:
+    def load_directory(
+        self,
+        directory: Path | str,
+        source: str = "seed",
+        player: CheckPlayer | None = None,
+        replay: bool = True,
+    ) -> list[Campaign]:
         """Find and load all campaign JSON files under directory recursively.
 
         Args:
             directory: Root directory to search for campaign JSON files.
+            source: ``"seed"`` or ``"generated"`` for every file found.
+            player: Plays the programs; required for generated files.
+            replay: Play the programs (see ``load_campaign_data``).
 
         Returns:
             List of successfully loaded Campaign instances.
@@ -153,5 +221,11 @@ class SeedLoader:
         for path in sorted(root.rglob("*.json")):
             if path.name == "schema.json":
                 continue
-            loaded.append(self.load_file(path))
+            if source in TRUSTED_FILE_SOURCES and path.is_symlink():
+                # A link could point at LLM-written code outside the
+                # trusted seed folder; seeds must be real files.
+                raise UntrustedCampaignError(
+                    f"{path} is a link; seed campaigns must be real files"
+                )
+            loaded.append(self.load_file(path, source, player, replay))
         return loaded

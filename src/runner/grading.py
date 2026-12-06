@@ -5,11 +5,13 @@ Description: Grades a player's program with a stage's check script. Runs
     between them: the check script gets the program's first screen, and
     each line it sends is typed into the program, whose next screen goes
     back. Stops at the first broken rule, crash, or timeout and returns
-    the verdict.
+    the verdict, with how long the two programs ran (not counting the wait
+    for free slots).
 Author(s): Richard Hall, Tyler Black
 """
 
 import json
+import time
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -48,6 +50,7 @@ class Verdict:
     inputs: list[str] = field(default_factory=list)
     last_screen: str | None = None
     traceback: str = ""
+    elapsed_seconds: float = 0.0
 
     def to_dict(self) -> dict:
         """Return the JSON body for the runner's ``/grade`` reply."""
@@ -59,6 +62,7 @@ class Verdict:
             "inputs": self.inputs,
             "last_screen": self.last_screen,
             "traceback": self.traceback,
+            "elapsed_seconds": self.elapsed_seconds,
         }
 
 
@@ -128,9 +132,13 @@ class Grader:
         checker = ProgramSession(check_slot, self._check_limits)
         try:
             with program, checker:
+                # Timed from launch, after both slots were acquired, so a
+                # busy runner's queue never counts against the program.
+                started = time.monotonic()
                 program.start(code)
                 checker.start(harness_program(check_script))
                 self._play(program, checker, verdict)
+                verdict.elapsed_seconds = time.monotonic() - started
         except CheckScriptError as error:
             error.stderr = checker.stderr
             raise
