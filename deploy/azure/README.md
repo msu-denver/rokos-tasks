@@ -1,0 +1,74 @@
+# Hosting on Azure
+
+The game runs on one small Azure VM that hibernates when nobody is playing.
+Players start at the loading page, which wakes the VM and sends them on when
+the game answers.
+
+- **Loading page:** https://msu-denver.github.io/rokos-tasks/ (GitHub Pages, `gh-pages` branch)
+- **Game:** https://rokos-tasks.northcentralus.cloudapp.azure.com
+
+## How it fits together
+
+| Piece | What it does |
+| :--- | :--- |
+| `wake-page/` → GitHub Pages | Calls the wake Function every 2 s and shows a loading bar. Redirects to the game once it answers. |
+| `wake_function/` → Azure Function (Flex Consumption) | `POST /api/wake`: reports the VM's power state and whether the game answers, and starts the VM if it's asleep. Its identity can only read and start this one VM. |
+| VM `rokos-vm` (`Standard_B2als_v2`, Ubuntu 24.04) | Runs `docker-compose.yml` plus `compose.prod.yml`. Caddy is the only public service (80/443, automatic HTTPS). Hibernation is on. |
+| `vm/idle_check.py` (systemd timer, every 5 min) | After `IDLE_MINUTES` (60) with no visitors, hibernates the VM using the VM's own identity, which may only hibernate itself. A visitor is a request to the game's host name that carries a cookie, so bots don't keep it awake. |
+
+Waking from hibernation restores memory, so the containers are already
+running: no boot, no Compose start, no migrations.
+
+## Security
+
+- Inbound: ports 80 and 443 only. No SSH; manage the VM with `az vm run-command`.
+- Postgres and the web app publish no ports. The runner stays on its internal network.
+- Secrets (`SECRET_KEY`, the database password) are generated on the VM by
+  `vm/bootstrap.sh` into `/etc/rokos/prod.env` (root-only). They never leave the VM.
+- No Azure OpenAI key exists. In live mode the refill job signs in with the
+  VM's managed identity (`AZURE_OPENAI_AUTH=managed-identity`).
+- Admin passwords are hashed before they reach the VM.
+
+## Spending
+
+The VM is on the Azure for Students subscription, and Azure **disables the
+whole subscription at $100** (hosting and LLM combined).
+
+| Cost | About |
+| :--- | :--- |
+| VM while awake | $0.038 an hour |
+| Always (static IP, disk, Function storage) | $7 a month |
+| Worst case, if it never slept | $35 a month |
+
+LLM caps on the VM (`/etc/rokos/prod.env`): **$3 a day, $50 total**. The
+admin page (`/admin/budget`) can change them up to the **$60 ceiling**,
+which leaves room for the worst-case hosting bill. Only `LLM_BUDGET_CEILING_USD`
+in the VM's settings file can raise the ceiling.
+
+## Commands
+
+All run from your Mac with the Azure CLI signed in.
+
+| Command | Use |
+| :--- | :--- |
+| `deploy/azure/provision.sh` | Create everything (safe to rerun) |
+| `deploy/azure/update.sh` | Deploy the latest commit of the branch (`BRANCH=main deploy/azure/update.sh` after the release) |
+| `deploy/azure/publish-pages.sh` | Republish the loading page |
+| `deploy/azure/go-live.sh` | **Human only.** Turn on live LLM generation |
+| `deploy/azure/stop-live.sh` | Kill switch: turn live mode off and remove OpenAI access |
+
+Read the refill job's log:
+
+```bash
+az vm run-command invoke -g rokos-hosting-rg -n rokos-vm --command-id RunShellScript --scripts '/opt/rokos/deploy/azure/vm/compose.sh logs --tail 50 refill'
+```
+
+Wake or hibernate by hand:
+
+```bash
+az vm start -g rokos-hosting-rg -n rokos-vm
+```
+
+```bash
+az vm deallocate -g rokos-hosting-rg -n rokos-vm --hibernate true
+```
