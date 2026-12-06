@@ -90,8 +90,22 @@ def test_imds_network_error_is_redacted(
     assert TOKEN not in "".join(traceback.format_exception(exc.value))
 
 
-def test_imds_http_error_logs_its_status_but_not_its_body(
+@pytest.fixture
+def identity_log(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> pytest.LogCaptureFixture:
+    """Capture the module's warnings.
+
+    Alembic's fileConfig (run by the migration tests) disables loggers
+    that already exist, this one included, so turn it back on.
+    """
+    monkeypatch.setattr(azure_identity.logger, "disabled", False)
+    caplog.set_level("WARNING", logger=azure_identity.logger.name)
+    return caplog
+
+
+def test_imds_http_error_logs_its_status_but_not_its_body(
+    monkeypatch: pytest.MonkeyPatch, identity_log: pytest.LogCaptureFixture
 ) -> None:
     """Log the error class and status so the refill log can explain it."""
     body = io.BytesIO(f'{{"error": "{TOKEN}"}}'.encode())
@@ -99,12 +113,12 @@ def test_imds_http_error_logs_its_status_but_not_its_body(
     monkeypatch.setattr(azure_identity, "_OPEN_IMDS", Mock(side_effect=error))
     with pytest.raises(LlmUnavailableError):
         ManagedIdentityToken().get_token()
-    assert "HTTPError (HTTP 400)" in caplog.text
-    assert TOKEN not in caplog.text
+    assert "HTTPError (HTTP 400)" in identity_log.text
+    assert TOKEN not in identity_log.text
 
 
 def test_imds_failures_log_only_the_error_class(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    monkeypatch: pytest.MonkeyPatch, identity_log: pytest.LogCaptureFixture
 ) -> None:
     """A transport failure logs its class; an unusable reply says so."""
     monkeypatch.setattr(
@@ -120,9 +134,9 @@ def test_imds_failures_log_only_the_error_class(
     )
     with pytest.raises(LlmUnavailableError):
         ManagedIdentityToken().get_token()
-    assert "failed: TimeoutError\n" in caplog.text + "\n"
-    assert "failed: unusable reply" in caplog.text
-    assert TOKEN not in caplog.text
+    assert "failed: TimeoutError\n" in identity_log.text + "\n"
+    assert "failed: unusable reply" in identity_log.text
+    assert TOKEN not in identity_log.text
 
 
 def test_imds_never_uses_redirects_or_proxies() -> None:
