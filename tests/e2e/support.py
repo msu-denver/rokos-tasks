@@ -9,6 +9,7 @@ Author(s): Richard Hall, Tyler Black
 import json
 from pathlib import Path
 
+import yaml
 from selenium import webdriver
 from selenium.common.exceptions import StaleElementReferenceException
 from selenium.webdriver.common.by import By
@@ -17,7 +18,12 @@ from selenium.webdriver.support.ui import WebDriverWait
 from sqlalchemy.orm import Session
 
 from src.business.auth_service import AuthService
+from src.business.dialogue_service import DEFAULT_DIALOGUE_PATH
 from src.data.repositories.user_repository import UserRepository
+
+PASS_LINES = tuple(
+    yaml.safe_load(DEFAULT_DIALOGUE_PATH.read_text(encoding="utf-8"))["pass"]
+)
 
 PASSWORD = "password123"
 VERDICT_SECONDS = 10
