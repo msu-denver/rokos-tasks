@@ -11,8 +11,8 @@ agent is separate and isn't covered here.
 
 - Set `LLM_MODE=live`, anywhere: shell, `.env`, code defaults, test
   config, or Docker Compose.
-- Run `make llm-smoke`, `make generate-campaigns`, or anything with
-  `CONFIRM_LIVE=yes`.
+- Run `make llm-smoke`, `make generate-campaigns`, `make refill`, the
+  `refill` Compose service, or anything with `CONFIRM_LIVE=yes`.
 - Call the Azure/OpenAI endpoint by any route: a script, `curl`, a
   Python REPL, or a notebook.
 - Read, print, copy, or commit `.env`, `AZURE_OPENAI_API_KEY`, or any
@@ -23,8 +23,13 @@ agent is separate and isn't covered here.
 ## Agents may
 
 - Write and change the code that *will* call the API (`src/business/llm/`)
-  and the prompt files.
+  and the files in `config/`, including the prompts in `config/prompts/`.
 - Test that code with `fake` mode, `replay` fixtures, or a mocked client.
+- Dry-run the pipeline in `command` mode (`make generate-local`), which
+  pipes each prompt to a local command instead of Azure and costs no
+  credit. Use only a command your human allows for this (for Claude Code,
+  the `codex` or `gemini` skill's wrapper set through `LLM_COMMAND`).
+  Every program it writes is still validated only in the runner.
 - Prepare a live run for a human: write the exact command and say what
   it will cost, then **stop and hand off**. For example: "Ready for a
   live smoke test. Run `CONFIRM_LIVE=yes make llm-smoke` (about 2k

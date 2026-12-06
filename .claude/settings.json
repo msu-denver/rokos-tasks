@@ -10,6 +10,8 @@
       "Bash(cat .env.live)",
       "Bash(make llm-smoke*)",
       "Bash(make generate-campaigns*)",
+      "Bash(make refill*)",
+      "Bash(*--profile llm up*)",
       "Bash(*CONFIRM_LIVE=yes*)",
       "Bash(*LLM_MODE=live*)",
       "Bash(*openai.azure.com*)",

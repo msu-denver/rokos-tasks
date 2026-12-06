@@ -258,6 +258,20 @@ class TestSeedLoader:
         # Empty directory returns empty list
         assert loader.load_directory(tmp_path / "empty_dir") == []
 
+    def test_seed_folder_refuses_links(
+        self, db_session: Session, tmp_path: Path
+    ) -> None:
+        """A linked file in the trusted seed folder is never played."""
+        elsewhere = tmp_path / "generated.json"
+        elsewhere.write_text(FIXTURE_PATH.read_text(encoding="utf-8"))
+        seeds = tmp_path / "seed" / "beginner"
+        seeds.mkdir(parents=True)
+        (seeds / "linked.json").symlink_to(elsewhere)
+        loader = SeedLoader(CampaignRepository(db_session))
+
+        with pytest.raises(UntrustedCampaignError, match="is a link"):
+            loader.load_directory(tmp_path / "seed")
+
     def test_rejects_non_object_json(
         self, db_session: Session, tmp_path: Path
     ) -> None:
@@ -384,3 +398,33 @@ class TestWithoutHostPlay:
             pytest.raises(UntrustedCampaignError),
         ):
             loader.load_campaign_data(data, slug="beginner/x", source="llm")
+
+
+class TestWithoutReplay:
+    """Committed files load at startup without playing a program."""
+
+    def test_generated_file_loads_without_playing(
+        self, db_session: Session, tmp_path: Path
+    ) -> None:
+        """No runner and no host play: only the format is checked."""
+        folder = tmp_path / "beginner"
+        folder.mkdir()
+        (folder / "gen-x.json").write_text(
+            FIXTURE_PATH.read_text(encoding="utf-8"), encoding="utf-8"
+        )
+        loader = SeedLoader(CampaignRepository(db_session))
+        with patch.object(CampaignValidator, "validate") as validate:
+            loaded = loader.load_directory(tmp_path, "generated", replay=False)
+        validate.assert_not_called()
+        assert [campaign.source for campaign in loaded] == ["generated"]
+        assert len(loaded[0].stages) == 2
+
+    def test_broken_file_is_still_rejected(self, db_session: Session) -> None:
+        """A format problem still stops a committed file from loading."""
+        loader = SeedLoader(CampaignRepository(db_session))
+        data = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
+        data["stages"][0]["check_script"] = "import os\n"
+        with pytest.raises(CampaignValidationError, match="must not import"):
+            loader.load_campaign_data(
+                data, slug="beginner/broken", source="generated", replay=False
+            )

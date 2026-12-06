@@ -16,6 +16,7 @@ from selenium.webdriver.support.ui import WebDriverWait
 from sqlalchemy.orm import Session
 
 from src.business.dialogue_service import DialogueService
+from src.business.difficulty import Difficulty
 from src.data.models.game_run import GameRun
 from tests.conftest import requires_host_play
 from tests.e2e.support import (
@@ -26,7 +27,8 @@ from tests.e2e.support import (
     write_code,
 )
 
-BEGINNER_LIMIT = timedelta(minutes=4)
+BEGINNER_LIMIT = timedelta(minutes=Difficulty.BEGINNER.minutes_per_stage)
+LIMIT_SECONDS = int(BEGINNER_LIMIT.total_seconds())
 
 
 def _timer_seconds(browser: webdriver.Chrome) -> int:
@@ -64,11 +66,12 @@ def test_countdown_survives_a_reload(
 ) -> None:
     """AC1: the countdown starts at the tier limit and a reload keeps it."""
     start_run(browser, live_server, db_session, "beginner")
-    assert 230 <= _timer_seconds(browser) <= 240
+    assert LIMIT_SECONDS - 10 <= _timer_seconds(browser) <= LIMIT_SECONDS
 
     _started_ago(browser, db_session, timedelta(minutes=1))
 
-    assert 170 <= _timer_seconds(browser) <= 180
+    left = _timer_seconds(browser)
+    assert LIMIT_SECONDS - 70 <= left <= LIMIT_SECONDS - 60
 
 
 @pytest.mark.e2e
@@ -101,10 +104,10 @@ def test_expired_stage_costs_a_life_when_opened(
     start_run(browser, live_server, db_session, "beginner")
     assert _lives(browser) == "4 of 4 lives"
 
-    _started_ago(browser, db_session, timedelta(minutes=10))
+    _started_ago(browser, db_session, BEGINNER_LIMIT * 2)
 
     assert _lives(browser) == "3 of 4 lives"
-    assert 230 <= _timer_seconds(browser) <= 240
+    assert LIMIT_SECONDS - 10 <= _timer_seconds(browser) <= LIMIT_SECONDS
 
     _assert_expiration_feedback(browser)
 
@@ -153,14 +156,14 @@ def _set_time_left(browser: webdriver.Chrome, seconds: int) -> None:
 
 @pytest.mark.e2e
 @pytest.mark.parametrize(
-    "tier,pressure,critical",
+    "tier,pressure_share,critical",
     [
-        ("beginner", 120, 60),
-        ("easy", 150, 60),
-        ("medium", 216, 60),
-        ("hard", 252, 60),
-        ("expert", 336, 90),
-        ("impossible", 336, 90),
+        ("beginner", 0.5, 60),
+        ("easy", 0.5, 60),
+        ("medium", 0.6, 60),
+        ("hard", 0.6, 60),
+        ("expert", 0.7, 90),
+        ("impossible", 0.7, 90),
     ],
 )
 def test_escalation_thresholds_by_difficulty(
@@ -169,10 +172,16 @@ def test_escalation_thresholds_by_difficulty(
     db_session: Session,
     seeded_beginner: int,
     tier: str,
-    pressure: int,
+    pressure_share: float,
     critical: int,
 ) -> None:
-    """US10 AC3: every tier escalates at its exact thresholds."""
+    """US10 AC3: every tier escalates at its exact thresholds.
+
+    Pressure starts at a share of the stage's time left (design.md §6),
+    so its second count follows the tier's length in config/game.toml.
+    """
+    stage_seconds = Difficulty(tier).minutes_per_stage * 60
+    pressure = round(stage_seconds * pressure_share)
     start_run(browser, live_server, db_session, "beginner")
 
     run_id = int(browser.current_url.rsplit("/", 1)[1])
@@ -557,7 +566,9 @@ def test_expiration_on_final_life_shows_feedback(
     run.lives = 1
     db_session.commit()
 
-    _started_ago(browser, db_session, timedelta(minutes=10))
+    # Twice the tier's stage time, so the stage is overdue on any tier.
+    overdue = timedelta(minutes=Difficulty(tier).minutes_per_stage * 2)
+    _started_ago(browser, db_session, overdue)
 
     WebDriverWait(browser, 10).until(
         expected_conditions.visibility_of_element_located(

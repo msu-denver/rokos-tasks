@@ -1,0 +1,230 @@
+# File: generation.toml
+# Description: How the Overlord (the LLM) writes campaigns: per-tier
+#     guidance, allowed input styles, topic lists, retries, and how many
+#     fresh campaigns the background job keeps ready.
+# Author(s): Tyler Black
+#
+# Everything here is read each time a campaign is generated, so no restart is
+# needed for `make generate-campaigns` or `make generate-local`. The
+# background refill job reads it at the start of each pass.
+#
+# Topic rule: our code picks one topic at random from the tier's list and the
+# LLM only ever sees that one topic. It also picks one kind of program from
+# the tier's "shapes" at random, so campaigns differ in structure, not just
+# in story. It never sees the titles already in the
+# pool, because LLMs fixate on whatever is in the prompt. Repeats happen only
+# by chance, and `avoid_recent` makes even those rare.
+
+[pipeline]
+# Extra build attempts a failing stage gets, with the rejection reasons.
+# After that, the whole campaign is discarded.
+stage_retries = 1
+# Extra attempts at a plan that breaks the tier's rules (wrong stage count,
+# an input style the tier doesn't allow).
+plan_retries = 1
+# Don't pick a topic whose title matches one of this many most recent
+# campaigns of the same tier.
+avoid_recent = 8
+
+[pool]
+# The background job (LLM_MODE=live only) keeps this many campaigns per tier
+# in stock, so a new run never waits on the LLM. Campaigns are shared between
+# players, so "in stock" means generated campaigns that even the busiest
+# player hasn't started yet. It is a buffer, not a limit: as players use
+# campaigns up, it keeps generating until the budget cap in llm.toml stops
+# it. `make stock-local` fills content/campaigns/generated/ to the same
+# number, and `make validate-campaigns` fails while a tier has fewer.
+fresh_per_tier = 3
+# Most campaigns one pass may try to generate for one tier (so one bad tier
+# can't burn the whole budget in a loop).
+max_attempts_per_pass = 4
+# Seconds between passes. A pass that finds every tier stocked only
+# counts, so a short interval costs nothing.
+interval_seconds = 60
+
+# Per-tier guidance. Difficulty is brain power AND code length: the numbers
+# are a baseline for the generator, never a hard rule. The hard rules here
+# are "input_styles" (a plan that uses another style is sent back) and
+# "first_stage_styles" (Stage 1's style; without "none", Stage 1 must read
+# input, so printing fixed text can't pass it). "prompt_words" caps how long
+# a stage prompt should be, so a player understands it in under a minute.
+
+[tiers.beginner]
+input_styles = ["none", "lines"]
+new_lines_per_stage = 15
+rules_per_stage = "1 to 2"
+prompt_words = 60
+first_stage_styles = ["none", "lines"]
+guidance = """
+A first-week programmer must be able to finish each stage in the time limit.
+Use print, variables, if, a simple while or for loop, and input() for one
+word or number at a time. No real-time games, no grids bigger than about
+10x10, no tricky parsing. One new idea per stage.
+"""
+shapes = [
+    "a display that changes when I type a command",
+    "a guessing or quiz game against the computer",
+    "a calculator or converter for one everyday thing",
+    "a picture drawn from a few numbers I type",
+    "a timer or countdown that I step through",
+]
+topics = [
+    "Traffic Light", "Etch-a-Sketch", "Number Guessing Game", "Tip Calculator",
+    "Thermostat", "Countdown Timer", "Magic 8-Ball", "Grocery List",
+    "Temperature Converter", "Pet Feeder", "Light Switch Panel",
+    "Score Keeper", "Elevator Buttons", "Dice Roller", "Parking Meter",
+    "Lamp Dimmer", "Doorbell Log", "Water Tracker",
+]
+
+[tiers.easy]
+input_styles = ["none", "lines", "keys"]
+new_lines_per_stage = 20
+rules_per_stage = "2 to 3"
+prompt_words = 95
+first_stage_styles = ["lines"]
+guidance = """
+Every stage needs a small decision, or two pieces of state that affect each
+other (a door that blocks a move, a stock that limits a sale), not only a
+counter going up. A program that just tallies keystrokes belongs on Beginner.
+Edge cases are allowed when the prompt states them plainly (an unknown
+command changes nothing, a value can't go below zero).
+"""
+shapes = [
+    "a control panel for a device",
+    "a turn-based game against the computer",
+    "a list or inventory manager",
+    "a drawing on a small grid",
+    "a scorekeeper or tally for a game",
+    "a calculator or converter that remembers its history",
+    "a short text adventure with a few rooms",
+]
+topics = [
+    "Vending Machine", "Hangman", "Bank Account", "Stopwatch", "To-Do List",
+    "Rock Paper Scissors", "Coffee Order Queue", "Library Checkout",
+    "Turnstile", "Jukebox", "Garage Door", "Microwave Panel",
+    "Inventory Counter", "Ticket Booth", "Combination Lock", "Plant Waterer",
+    "Tally Counter", "Movie Seat Picker",
+]
+
+[tiers.medium]
+input_styles = ["none", "lines", "keys"]
+new_lines_per_stage = 30
+rules_per_stage = "3 to 5"
+prompt_words = 110
+first_stage_styles = ["lines", "keys"]
+guidance = """
+Real games and simulations on a small grid or with several pieces of state.
+Each stage adds a mechanic that interacts with the earlier ones (spreading,
+collisions, scoring). Think, then type: the hard part should be getting the
+logic right, not the amount of code.
+"""
+shapes = [
+    "a puzzle adventure with keys, passwords, and riddles",
+    "a board game on a grid",
+    "a real-time arcade game played with keys",
+    "a simulation that advances one step each turn",
+    "a puzzle with a win and a lose state",
+    "a small command language with variables",
+    "a two-player game on one keyboard",
+]
+topics = [
+    "ASCII Pong", "Minesweeper", "Tic-Tac-Toe", "Connect Four", "Sokoban",
+    "Conway's Game of Life", "Battleship", "Maze Runner", "Lights Out",
+    "Breakout", "Frogger", "Calculator with Memory", "Elevator Controller",
+    "Snake Lite", "Text Adventure Room", "Memory Match", "Sliding Puzzle",
+    "Ant Farm",
+]
+
+[tiers.hard]
+input_styles = ["none", "lines", "keys"]
+new_lines_per_stage = 40
+rules_per_stage = "4 to 6"
+prompt_words = 140
+first_stage_styles = ["lines", "keys"]
+guidance = """
+More state, more interacting rules, and nastier edge cases, stated exactly in
+the prompt. Real-time keys games are welcome if a human can play them at the
+configured turn rate. Later stages may change an earlier rule (the Overlord
+changes its mind), but only between stages and always in plain words.
+"""
+shapes = [
+    "a puzzle adventure with keys, passwords, and riddles",
+    "a real-time arcade game played with keys",
+    "a simulation with several interacting parts",
+    "a board game with rules that build on each other",
+    "an editor for text or a grid",
+    "a scheduler or dispatcher with a queue of jobs",
+    "a strategy game against the computer",
+]
+topics = [
+    "ASCII Snake", "Wave Defense Simulator", "Tetris Lite", "Space Invaders",
+    "Checkers", "Pac-Man Maze", "Elevator Bank", "Train Network",
+    "Asteroids Grid", "Tower Stacker", "Bomberman Grid", "Text Editor",
+    "Spreadsheet Cells", "Traffic Intersection", "Pinball Lanes",
+    "Ecosystem Simulator", "Lemmings Path", "Air Traffic Control",
+]
+
+[tiers.expert]
+input_styles = ["none", "lines", "keys"]
+new_lines_per_stage = 50
+rules_per_stage = "5 to 8"
+prompt_words = 160
+first_stage_styles = ["lines", "keys"]
+guidance = """
+Systems with several interacting parts and rules that build on each other
+across all five stages. Expect the player to plan data structures. Every
+rule is still stated exactly; nothing is hidden.
+"""
+shapes = [
+    "a puzzle adventure with keys, passwords, and riddles",
+    "a role-playing game with stats and turns",
+    "a system of several interacting machines",
+    "an economy or market simulation",
+    "a game engine for a board game with many rules",
+    "a planner that searches for the best move",
+]
+topics = [
+    "Dungeon Crawler", "Turn-Based Combat", "Chess Moves", "Card Game Engine",
+    "Rogue-like Level", "Factory Line", "City Builder", "Stock Exchange",
+    "Hospital Triage", "Courier Routing", "Farm Simulator",
+    "Monster Breeding", "Pathfinding Robot", "Kitchen Orders",
+    "Ski Resort Lifts", "Card Shuffler Casino",
+]
+
+[tiers.impossible]
+input_styles = ["none", "lines", "keys"]
+new_lines_per_stage = 60
+rules_per_stage = "6 to 10"
+prompt_words = 180
+first_stage_styles = ["lines", "keys"]
+guidance = """
+Computer-science projects: interpreters, schedulers, virtual machines,
+allocators. Precise specifications with many edge cases, each stated exactly.
+Brutal but fair: a strong programmer can finish each stage in the time.
+"""
+shapes = [
+    "an interpreter for a tiny language",
+    "a virtual machine with its own instructions",
+    "a scheduler or allocator for a computer",
+    "a database with a query language",
+    "a compiler or assembler for a tiny language",
+]
+topics = [
+    "Mini Stack VM", "CPU Process Scheduler", "Regex Matcher",
+    "Memory Allocator", "Tiny Lisp Interpreter", "Assembler",
+    "Database Query Engine", "Packet Router", "File System Simulator",
+    "Garbage Collector", "Event Loop", "Version Control", "Cache Simulator",
+    "Spreadsheet Formula Engine", "Lexer and Parser", "Elevator Scheduler",
+]
+
+# Worked examples from the hand-written seed campaigns ("file#stage").
+# The build prompt shows the example whose input style matches the stage;
+# the plan prompt shows the voice examples' prompts.
+[examples]
+none = "content/campaigns/seed/beginner/traffic_light.json#1"
+lines = "content/campaigns/seed/easy/vending_machine.json#2"
+keys = "content/campaigns/seed/medium/pong.json#2"
+voice = [
+    "content/campaigns/seed/easy/vending_machine.json#2",
+    "content/campaigns/seed/medium/pong.json#2",
+]

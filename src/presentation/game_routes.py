@@ -27,7 +27,7 @@ from src.business.dialogue_service import (
     DialogueHistory,
     event_for_verdict,
 )
-from src.business.difficulty import Difficulty
+from src.business.difficulty import Difficulty, keys_turns_per_second
 from src.business.feedback_policy import FeedbackPolicy
 from src.business.game_service import (
     STAGE_TIMEOUT,
@@ -176,6 +176,7 @@ def play(run_id: int) -> Response | str:
             escalation_lines=(
                 dialogue.escalation_lines() if stage is not None else {}
             ),
+            keys_turns_per_second=keys_turns_per_second(),
         )
     )
 

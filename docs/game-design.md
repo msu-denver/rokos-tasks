@@ -114,12 +114,12 @@ Selecting a difficulty configures the number of cumulative stages, per-stage cou
 
 | Difficulty | Stages | Time / Stage | Starting Lives | Score Multiplier | Example Projects |
 | :--- | :---: | :---: | :---: | :---: | :--- |
-| **Beginner** | 2 | 4 min | 4 | 1.0x | Traffic Light, Etch-a-Sketch |
-| **Easy** | 3 | 5 min | 3 | 1.25x | Vending Machine, Hangman |
-| **Medium** | 3 | 6 min | 3 | 1.5x | **ASCII Pong**, Minesweeper |
-| **Hard** | 4 | 7 min | 3 | 2.0x | ASCII Snake, Wave Defense Simulator |
-| **Expert** | 5 | 8 min | 2 | 2.5x | Dungeon Crawler, Turn-Based Combat |
-| **Impossible** | 5 | 8 min | 1 | 3.0x | Mini Stack VM, CPU Process Scheduler |
+| **Beginner** | 2 | 6 min | 4 | 1.0x | Traffic Light, Etch-a-Sketch |
+| **Easy** | 3 | 7 min | 3 | 1.25x | Vending Machine, Hangman |
+| **Medium** | 3 | 11 min | 3 | 1.5x | **ASCII Pong**, Minesweeper |
+| **Hard** | 4 | 13 min | 3 | 2.0x | ASCII Snake, Wave Defense Simulator |
+| **Expert** | 5 | 15 min | 2 | 2.5x | Dungeon Crawler, Turn-Based Combat |
+| **Impossible** | 5 | 20 min | 1 | 3.0x | Mini Stack VM, CPU Process Scheduler |
 
 Beginner and Easy should lean heavily on the **hand-checked seed library**; LLM-generated campaigns fill out Medium and above.
 
