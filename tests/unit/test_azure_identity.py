@@ -8,6 +8,7 @@ import io
 import json
 import traceback
 from unittest.mock import Mock
+from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request
 
 import pytest
@@ -87,6 +88,41 @@ def test_imds_network_error_is_redacted(
     with pytest.raises(LlmUnavailableError, match="token unavailable") as exc:
         ManagedIdentityToken().get_token()
     assert TOKEN not in "".join(traceback.format_exception(exc.value))
+
+
+def test_imds_http_error_logs_its_status_but_not_its_body(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Log the error class and status so the refill log can explain it."""
+    body = io.BytesIO(f'{{"error": "{TOKEN}"}}'.encode())
+    error = HTTPError(azure_identity.IMDS_URL, 400, TOKEN, {}, body)
+    monkeypatch.setattr(azure_identity, "_OPEN_IMDS", Mock(side_effect=error))
+    with pytest.raises(LlmUnavailableError):
+        ManagedIdentityToken().get_token()
+    assert "HTTPError (HTTP 400)" in caplog.text
+    assert TOKEN not in caplog.text
+
+
+def test_imds_failures_log_only_the_error_class(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A transport failure logs its class; an unusable reply says so."""
+    monkeypatch.setattr(
+        azure_identity, "_OPEN_IMDS", Mock(side_effect=TimeoutError(TOKEN))
+    )
+    with pytest.raises(LlmUnavailableError):
+        ManagedIdentityToken().get_token()
+    monkeypatch.setattr(azure_identity.time, "time", lambda: 1000)
+    monkeypatch.setattr(
+        azure_identity,
+        "_OPEN_IMDS",
+        Mock(return_value=_response(TOKEN, "1")),
+    )
+    with pytest.raises(LlmUnavailableError):
+        ManagedIdentityToken().get_token()
+    assert "failed: TimeoutError\n" in caplog.text + "\n"
+    assert "failed: unusable reply" in caplog.text
+    assert TOKEN not in caplog.text
 
 
 def test_imds_never_uses_redirects_or_proxies() -> None:

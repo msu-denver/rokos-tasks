@@ -74,20 +74,20 @@ class BudgetService:
 
     def set_caps(
         self,
-        daily: str | Decimal | int | float,
         total: str | Decimal | int | float,
+        daily: str | Decimal | int | float,
         admin_id: int,
     ) -> None:
-        """Validate and persist both caps together."""
-        daily_usd = self._amount(daily)
+        """Validate and persist both caps together (total first)."""
         total_usd = self._amount(total)
+        daily_usd = self._amount(daily)
         if total_usd > Decimal(str(self._settings.ceiling_usd)):
             raise BudgetCapError("Total cap cannot exceed the ceiling.")
         if daily_usd > total_usd:
             raise BudgetCapError("Daily cap cannot exceed the total cap.")
         cent = Decimal("0.01")
         self._caps.save(
-            daily_usd.quantize(cent), total_usd.quantize(cent), admin_id
+            total_usd.quantize(cent), daily_usd.quantize(cent), admin_id
         )
         self._caps.commit()
 

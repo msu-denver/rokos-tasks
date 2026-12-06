@@ -31,7 +31,7 @@ class BudgetCapsRepository(BaseRepository[LlmBudgetCaps]):
         return self._session.scalars(stmt).one_or_none()
 
     def save(
-        self, daily_usd: Decimal, total_usd: Decimal, updated_by: int
+        self, total_usd: Decimal, daily_usd: Decimal, updated_by: int
     ) -> None:
         """Atomically insert or replace the singleton budget override."""
         values = {

@@ -37,8 +37,15 @@ before offering a retry.
   allows chat completions on this one account and nothing else.
 - Player programs (the runner) can't reach the internet or Azure's
   instance metadata service, so they can't borrow the VM's identity.
+- **Known limit:** the other containers (web, db, caddy, refill) share
+  the default Docker network and can all reach the metadata service, so
+  each could get the VM's OpenAI and hibernate tokens. The spend caps are
+  enforced by the refill job's ledger, not by Azure, so a break-in to the
+  web app could call the model outside the caps, up to the
+  subscription's $100 limit. `stop-live.sh` removes that access at once.
 - `scripts/create_admin.py` never promotes an existing player account.
-- Admin passwords are hashed before they reach the VM.
+- Admin passwords are hashed on your Mac; only the hash reaches the VM
+  (see "Create or reset the admin" below).
 
 ## Spending
 
@@ -63,10 +70,25 @@ All run from your Mac with the Azure CLI signed in.
 | Command | Use |
 | :--- | :--- |
 | `deploy/azure/provision.sh` | Create everything (safe to rerun) |
-| `deploy/azure/update.sh` | Deploy the latest commit of the branch (`BRANCH=main deploy/azure/update.sh` after the release) |
-| `deploy/azure/publish-pages.sh` | Republish the loading page |
+| `deploy/azure/update.sh` | Deploy the latest commit of `dev` (`BRANCH=main deploy/azure/update.sh` after the release). Refuses if your local wake Function differs from what's pushed |
+| `deploy/azure/publish-pages.sh` | Republish the loading page. Refuses if your local page or CSS differs from what's pushed |
 | `deploy/azure/go-live.sh` | **Human only.** Turn on live LLM generation |
 | `deploy/azure/stop-live.sh` | Kill switch: turn live mode off and remove OpenAI access |
+
+Create or reset the admin (username `admin`). Run from the repo root with
+the project's virtual environment; the password is printed once, here
+only, and never stored in the repo:
+
+```bash
+PW="$(python -c 'import secrets; print(secrets.token_urlsafe(18))')"
+HASH="$(printf '%s' "$PW" | python -c 'import sys; from werkzeug.security import generate_password_hash as g; print(g(sys.stdin.read()))')"
+az vm start -g rokos-hosting-rg -n rokos-vm
+az vm run-command invoke -g rokos-hosting-rg -n rokos-vm --command-id RunShellScript --query 'value[0].message' -o tsv --scripts "cd /opt/rokos && printf '%s\n' '$HASH' | deploy/azure/vm/compose.sh exec -T web python scripts/create_admin.py admin"
+echo "admin password: $PW"
+```
+
+It prints `Administrator saved.` A username that belongs to a player is
+refused.
 
 Read the refill job's log:
 

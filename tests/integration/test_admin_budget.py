@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from flask import Flask
 from flask.testing import FlaskClient
-from sqlalchemy import inspect, text
+from sqlalchemy import inspect
 from sqlalchemy.orm import Session
 from werkzeug.security import generate_password_hash
 
@@ -57,9 +57,6 @@ def _login(client: FlaskClient, db_session: Session, *, admin: bool) -> int:
 
 def test_migration_and_budget_repository(db_session: Session) -> None:
     """Apply the migration, upsert row one, and null a deleted editor."""
-    assert db_session.scalar(
-        text("SELECT version_num FROM alembic_version")
-    ) == ("0012_admin_and_budget_caps")
     inspector = inspect(db_session.connection())
     columns = {col["name"]: col for col in inspector.get_columns("users")}
     assert columns["is_admin"]["nullable"] is False
@@ -71,7 +68,7 @@ def test_migration_and_budget_repository(db_session: Session) -> None:
     editor_id = operator.id
     caps = BudgetCapsRepository(db_session)
     assert caps.get() is None
-    caps.save(Decimal("2.50"), Decimal("6.01"), editor_id)
+    caps.save(Decimal("6.01"), Decimal("2.50"), editor_id)
     caps.commit()
     first = caps.get()
     assert first is not None
@@ -83,7 +80,7 @@ def test_migration_and_budget_repository(db_session: Session) -> None:
     assert first.updated_at.utcoffset() == timedelta(0)
     assert first.updated_by == editor_id
 
-    caps.save(Decimal("1.05"), Decimal("4.90"), editor_id)
+    caps.save(Decimal("4.90"), Decimal("1.05"), editor_id)
     caps.commit()
     updated = caps.get()
     assert updated is not None

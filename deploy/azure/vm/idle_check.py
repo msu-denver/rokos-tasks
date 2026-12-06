@@ -72,7 +72,9 @@ def awake_since(state: dict, now: float) -> float:
         The start of the current awake period.
     """
     last_check = float(state.get("last_check", 0))
-    if now - last_check > RESUME_GAP_SECONDS:
+    # A missing start means a hibernate request ran (or this is the first
+    # check): either way a new awake period begins now.
+    if "awake_since" not in state or now - last_check > RESUME_GAP_SECONDS:
         state["awake_since"] = now
     state["last_check"] = now
     return float(state.get("awake_since", now))

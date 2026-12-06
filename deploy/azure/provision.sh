@@ -39,8 +39,10 @@ create_vm() {
   if exists az vm show -g "$RG" -n "$VM"; then
     return
   fi
-  # A throwaway key: az needs one, but port 22 is closed.
-  [[ -f "$ssh_key" ]] || ssh-keygen -q -t ed25519 -N '' -f "$ssh_key"
+  # A throwaway key: az needs one, but port 22 is closed. It's deleted
+  # once the VM exists.
+  rm -f "$ssh_key" "$ssh_key.pub"
+  ssh-keygen -q -t ed25519 -N '' -f "$ssh_key"
   local init
   init="$(mktemp)"
   sed -e "s#__BRANCH__#$BRANCH#g" -e "s#__REPO__#$REPO#g" \
@@ -53,7 +55,7 @@ create_vm() {
     --nsg rokos-nsg --public-ip-address rokos-ip \
     --assign-identity '[system]' \
     --custom-data "$init" -o none
-  rm -f "$init"
+  rm -f "$init" "$ssh_key" "$ssh_key.pub"
 }
 
 wait_for_bootstrap() {

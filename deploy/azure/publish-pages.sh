@@ -11,6 +11,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$HERE/../.." && pwd)"
 source "$HERE/settings.sh"
 
+require_pushed deploy/wake-page src/presentation/static/css
 wake_host="$(function_host)"
 [[ -n "$wake_host" ]] || { echo "No wake Function host" >&2; exit 1; }
 site="$(mktemp -d)"

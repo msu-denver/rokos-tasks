@@ -10,6 +10,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 source "$HERE/settings.sh"
 
+require_pushed deploy/azure/wake_function
 az vm start -g "$RG" -n "$VM" -o none
 # run-command reports success whatever the script does, so the script
 # prints a marker only when bootstrap.sh succeeded, and this checks it.

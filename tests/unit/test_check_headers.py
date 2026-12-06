@@ -42,6 +42,11 @@ def test_empty_file_is_skipped(tmp_path: Path):
         ("script.js", "/*\nFile: script.js\nDescription: x\nAuthor(s): y\n*/"),
         ("style.css", "/*\nFile: style.css\nDescription: x\nAuthor(s): y\n*/"),
         ("page.html", "{#\nFile: page.html\nDescription: x\nAuthor(s): y\n#}"),
+        (
+            "static.html",
+            "<!doctype html>\n<!--\nFile: static.html\nDescription: x\n"
+            "Author(s): y\n-->\n<html></html>",
+        ),
     ],
 )
 def test_non_python_headers_are_accepted(tmp_path: Path, name, text):
@@ -53,6 +58,14 @@ def test_missing_opener_is_reported(tmp_path: Path):
 
     assert header_problems(path) == [
         f'{path}: header must open the file with """'
+    ]
+
+
+def test_static_page_needs_a_comment_header(tmp_path: Path):
+    path = write(tmp_path / "page.html", "<!doctype html>\n<html></html>")
+
+    assert header_problems(path) == [
+        f"{path}: header must open the file with <!--"
     ]
 
 
@@ -77,8 +90,9 @@ def test_find_source_files_only_checks_known_folders(tmp_path: Path):
     inside = write(tmp_path / "src" / "a.py", "")
     write(tmp_path / "docs" / "b.py", "")
     write(tmp_path / "src" / "notes.md", "")
+    deployed = write(tmp_path / "deploy" / "page.js", "")
 
-    assert find_source_files(tmp_path) == [inside]
+    assert find_source_files(tmp_path) == [deployed, inside]
 
 
 def test_main_returns_zero_when_all_headers_are_fine(tmp_path, capsys):

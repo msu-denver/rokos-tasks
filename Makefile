@@ -5,7 +5,7 @@
 # Author(s): Tyler Black, Richard Hall, Steph Rivera
 
 PYTHON ?= python3
-LINT_PATHS = src tests scripts
+LINT_PATHS = src tests scripts deploy
 
 .PHONY: setup lint fmt test coverage check dev up down db runner migrate seed validate-campaigns \
 	validate-dialogue generate-campaigns generate-local stock-local \

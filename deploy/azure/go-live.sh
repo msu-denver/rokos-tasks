@@ -12,6 +12,8 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 source "$HERE/settings.sh"
 
+# Typed by a person: piped input (an agent, a script) is refused.
+[[ -t 0 ]] || { echo "go-live.sh needs a person at a terminal." >&2; exit 1; }
 read -r -p "Turn on live LLM spending for https://$SITE_HOST? [type yes] " ok
 [[ "$ok" == "yes" ]] || { echo "Not changed."; exit 1; }
 
@@ -44,7 +46,8 @@ if [[ -z "$(az role assignment list --assignee "$principal" --scope "$openai_id"
 fi
 
 az vm start -g "$RG" -n "$VM" -o none
-az vm run-command invoke -g "$RG" -n "$VM" --command-id RunShellScript \
+# run-command reports success whatever the script does: require a marker.
+out="$(az vm run-command invoke -g "$RG" -n "$VM" --command-id RunShellScript \
   --query 'value[0].message' -o tsv --scripts "
 set -e
 sed -i -e 's#^LLM_MODE=.*#LLM_MODE=live#' \
@@ -54,7 +57,10 @@ sed -i -e 's#^LLM_MODE=.*#LLM_MODE=live#' \
   /etc/rokos/prod.env
 /opt/rokos/deploy/azure/vm/compose.sh up -d refill
 grep -E '^(LLM_MODE|LLM_.*BUDGET|AZURE_OPENAI_AUTH)=' /etc/rokos/prod.env
-"
+echo ROKOS-LIVE-ON-5d21
+")"
+echo "$out"
+grep -qx "ROKOS-LIVE-ON-5d21" <<<"$out" || { echo "Going live failed." >&2; exit 1; }
 echo "Live. Role changes can take a few minutes to reach Azure OpenAI;"
 echo "the refill job retries every minute. Watch it with:"
 echo "  az vm run-command invoke -g $RG -n $VM --command-id RunShellScript \\"

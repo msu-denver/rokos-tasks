@@ -5,6 +5,7 @@ Author(s): Tyler Black
 """
 
 import json
+import logging
 import math
 import re
 import time
@@ -20,6 +21,7 @@ IMDS_URL = (
 )
 REFRESH_SECONDS = 300
 _BEARER_TOKEN = re.compile(r"[A-Za-z0-9._~+/=-]+")
+logger = logging.getLogger(__name__)
 
 
 class NoRedirects(urllib.request.HTTPRedirectHandler):
@@ -69,6 +71,21 @@ class ManagedIdentityToken:
                 and expires_on > time.time()
             ):
                 return token, expires_on
-        except (OSError, ValueError, TypeError, KeyError, OverflowError):
-            pass
+        except (
+            OSError,
+            ValueError,
+            TypeError,
+            KeyError,
+            OverflowError,
+        ) as exc:
+            # The class and HTTP status say what failed; the body could
+            # hold a token, so it's never logged.
+            status = getattr(exc, "code", None)
+            logger.warning(
+                "managed identity token failed: %s%s",
+                type(exc).__name__,
+                f" (HTTP {status})" if isinstance(status, int) else "",
+            )
+        else:
+            logger.warning("managed identity token failed: unusable reply")
         raise LlmUnavailableError("Azure managed identity token unavailable.")

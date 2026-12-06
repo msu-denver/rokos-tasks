@@ -12,7 +12,8 @@ VM_SIZE=Standard_B2als_v2
 DNS_LABEL=rokos-tasks
 SITE_HOST="$DNS_LABEL.$LOCATION.cloudapp.azure.com"
 REPO=https://github.com/msu-denver/rokos-tasks.git
-BRANCH="${BRANCH:-feature/deploy-azure-hosting}"
+# The branch the VM runs. dev until the release, then BRANCH=main.
+BRANCH="${BRANCH:-dev}"
 PAGES_ORIGIN=https://msu-denver.github.io
 SUBSCRIPTION="$(az account show --query id -o tsv)"
 # Globally unique names, stable per subscription.
@@ -27,6 +28,19 @@ OPENAI_ACCOUNT=rokos-tasks-openai-533e46
 function_host() {
   az functionapp show -g "$RG" -n "$FUNC_APP" \
     --query properties.defaultHostName -o tsv
+}
+
+# Refuse to deploy local files that differ from what the VM pulls, so the
+# VM, the wake Function, and the loading page ship the same commit.
+require_pushed() {
+  local root
+  root="$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
+  git -C "$root" fetch -q origin "$BRANCH"
+  if ! git -C "$root" diff --quiet "origin/$BRANCH" -- "$@"; then
+    echo "Local $* differ from origin/$BRANCH. Push or check out" >&2
+    echo "$BRANCH first, so everything deploys from the same commit." >&2
+    exit 1
+  fi
 }
 
 vm_id() {

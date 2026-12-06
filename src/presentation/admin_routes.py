@@ -31,9 +31,9 @@ def budget() -> Response | tuple[str, int]:
     if form.validate_on_submit():
         try:
             service.set_caps(
-                form.daily_usd.data or "",
-                form.total_usd.data or "",
-                current_user.id,
+                total=form.total_usd.data or "",
+                daily=form.daily_usd.data or "",
+                admin_id=current_user.id,
             )
         except BudgetCapError as exc:
             error = str(exc)

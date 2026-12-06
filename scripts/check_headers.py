@@ -1,7 +1,8 @@
 """
 File: check_headers.py
-Description: Fails when a source file under src/, tests/, or scripts/ is
-    missing the course header comment (File, Description, Author(s)).
+Description: Fails when a source file under src/, tests/, scripts/, or
+    deploy/ is missing the course header comment (File, Description,
+    Author(s)).
     Run by `make lint`, so CI enforces it on every pull request.
 Author(s): Tyler Black
 """
@@ -9,7 +10,7 @@ Author(s): Tyler Black
 import sys
 from pathlib import Path
 
-CHECKED_DIRECTORIES = ("src", "tests", "scripts")
+CHECKED_DIRECTORIES = ("src", "tests", "scripts", "deploy")
 REQUIRED_FIELDS = ("File:", "Description:", "Author(s):")
 HEADER_OPENERS = {
     ".py": '"""',
@@ -18,6 +19,10 @@ HEADER_OPENERS = {
     ".html": "{#",
 }
 HEADER_SEARCH_LINES = 15
+# A static page (not a Jinja template) must start with its doctype, so its
+# header is an HTML comment right after it.
+DOCTYPE = "<!doctype html>"
+STATIC_PAGE_OPENER = "<!--"
 
 
 def header_problems(path: Path) -> list[str]:
@@ -35,6 +40,9 @@ def header_problems(path: Path) -> list[str]:
         return []
 
     opener = HEADER_OPENERS[path.suffix]
+    if path.suffix == ".html" and text.lower().startswith(DOCTYPE):
+        opener = STATIC_PAGE_OPENER
+        text = text[len(DOCTYPE) :]
     if not text.lstrip().startswith(opener):
         return [f"{path}: header must open the file with {opener}"]
 

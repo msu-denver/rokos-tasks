@@ -22,10 +22,14 @@ Everything a human tunes without touching code lives here. Edit a file, then fol
 | Add topics, or ban one | `generation.toml` `[tiers.<tier>]` `topics`. Our code picks one at random; the LLM never sees the list. |
 | Use a cheaper or stronger model | `llm.toml` `[roles.<job>]`: `deployment` (the name you created in Azure) and `model` (for its price). Add a `[prices."<model>"]` entry for any new model, or live calls are refused. |
 | Spend less per campaign | Lower `reasoning_effort` or `max_output_tokens`, or use a cheaper `model` for `solver`. |
-| Change the spending caps | `llm.toml` `[budget]`. For one run only: `LLM_TOTAL_BUDGET_USD` / `LLM_DAILY_BUDGET_USD` in your shell. |
+| Change the spending caps | Save on `/admin/budget`, set `LLM_TOTAL_BUDGET_USD` / `LLM_DAILY_BUDGET_USD` in your shell, or edit `llm.toml` `[budget]`; every cap is bounded by `LLM_BUDGET_CEILING_USD`. |
 | Keep more campaigns ready | `generation.toml` `[pool]` `fresh_per_tier`, then `make stock-local` so every tier has that many committed. |
 | Use another local AI tool or model | `llm.toml` `[command]`: `backend` is the default, and each `[command.backends.<name>]` has its command and its model per job. |
 | Change the Overlord's voice or the rules the LLM is taught | `prompts/_voice.md`, `prompts/_contract.md`, `prompts/_check_api.md`, `prompts/_checks.md`. |
+
+Caps are chosen in the order `/admin/budget`, environment (`LLM_TOTAL_BUDGET_USD` /
+`LLM_DAILY_BUDGET_USD`), then `llm.toml` `[budget]`, and each cap is lowered to
+`LLM_BUDGET_CEILING_USD` (default `total_usd`, max `1000`) if above it.
 
 ## The prompts
 

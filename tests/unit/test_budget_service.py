@@ -97,7 +97,7 @@ def test_invalid_caps(
     """Reject invalid input without saving or committing."""
     budget, caps, _ = service
     with pytest.raises(BudgetCapError, match=message):
-        budget.set_caps(daily, total, 7)
+        budget.set_caps(total=total, daily=daily, admin_id=7)
     caps.save.assert_not_called()
     caps.commit.assert_not_called()
 
@@ -108,8 +108,8 @@ def test_valid_caps(
 ) -> None:
     """Save exact cents and the admin ID, including amounts at the ceiling."""
     budget, caps, _ = service
-    budget.set_caps(daily, total, 7)
+    budget.set_caps(total=total, daily=daily, admin_id=7)
     caps.save.assert_called_once_with(
-        Decimal(str(daily)), Decimal(str(total)), 7
+        Decimal(str(total)), Decimal(str(daily)), 7
     )
     caps.commit.assert_called_once_with()
