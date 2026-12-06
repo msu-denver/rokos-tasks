@@ -9,6 +9,7 @@ Author(s): Tyler Black
 
 import importlib.util
 import json
+import os
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -157,6 +158,26 @@ def test_awake_since_treats_a_first_run_as_a_wake():
 )
 def test_should_sleep_after_an_idle_hour(visit, since, sleeps):
     assert idle.should_sleep(visit, since, NOW, 60) is sleeps
+
+
+def test_log_lines_include_the_newest_rolled_log(tmp_path):
+    current = tmp_path / "access.log"
+    current.write_text("")
+    old = tmp_path / "access-2026-12-06T10-00-00.000.log"
+    old.write_text(_line(HOST, NOW - 9000) + "\n")
+    newest = tmp_path / "access-2026-12-06T11-00-00.000.log"
+    newest.write_text(_line(HOST, NOW - 120) + "\n")
+    os.utime(old, (NOW - 9000, NOW - 9000))
+    os.utime(newest, (NOW - 120, NOW - 120))
+
+    lines = idle._log_lines(current)
+
+    assert idle.last_visit(lines, HOST) == NOW - 120
+    assert len(lines) == 1
+
+
+def test_log_lines_without_any_log(tmp_path):
+    assert idle._log_lines(tmp_path / "access.log") == []
 
 
 def test_main_hibernates_when_idle_and_marks_the_check(tmp_path, monkeypatch):

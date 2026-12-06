@@ -304,3 +304,27 @@ def test_remaining_clamps_each_balance(
 
     repository.add_spend(NOW, 3.0)
     assert ledger.remaining() == (0.0, 0.0)
+
+
+def test_caps_provider_is_read_before_every_check(
+    repository: FakeUsageRepository,
+) -> None:
+    """A cap lowered mid-run stops the very next reservation."""
+    caps = [(10.0, 3.0)]
+    ledger = BudgetLedger(
+        cast(LlmUsageRepository, repository),
+        {MODEL: ModelPrice(2.0, 8.0, 0.5)},
+        total_cap_usd=99.0,
+        daily_cap_usd=99.0,
+        clock=lambda: NOW,
+        caps=lambda: caps[-1],
+    )
+    usage = Usage(MODEL, tokens_in=0, tokens_out=125_000)
+
+    assert ledger.remaining() == (10.0, 3.0)
+    ledger.reserve(usage, "build")
+    caps.append((10.0, 1.0))
+
+    assert ledger.remaining() == (9.0, 0.0)
+    with pytest.raises(BudgetExceededError, match="Daily cap"):
+        ledger.reserve(usage, "build")

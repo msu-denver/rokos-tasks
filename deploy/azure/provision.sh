@@ -54,20 +54,40 @@ create_vm() {
     --assign-identity '[system]' \
     --custom-data "$init" -o none
   rm -f "$init"
+  wait_for_bootstrap
+}
+
+wait_for_bootstrap() {
+  say "waiting for the VM's first-boot setup (a few minutes)"
+  local out
+  out="$(az vm run-command invoke -g "$RG" -n "$VM" \
+    --command-id RunShellScript --query 'value[0].message' -o tsv \
+    --scripts 'cloud-init status --wait >/dev/null; cloud-init status;
+      tail -3 /var/log/cloud-init-output.log')"
+  echo "$out"
+  if ! grep -q "bootstrap done" <<<"$out"; then
+    echo "First-boot setup failed; see /var/log/cloud-init-output.log" >&2
+    exit 1
+  fi
 }
 
 ensure_role() {
-  local name="$1" actions="$2"
-  if [[ -n "$(az role definition list --name "$name" \
-      --query '[0].id' -o tsv 2>/dev/null)" ]]; then
-    return
-  fi
-  az role definition create -o none --role-definition "{
+  # Creates the role, or narrows an existing one to exactly these actions.
+  local name="$1" actions="$2" id definition
+  id="$(az role definition list --name "$name" --query '[0].name' -o tsv \
+    2>/dev/null)"
+  definition="{
     \"Name\": \"$name\",
+    ${id:+\"Id\": \"$id\",}
     \"Description\": \"Roko's Tasks hosting: $name\",
     \"Actions\": $actions,
     \"AssignableScopes\": [\"/subscriptions/$SUBSCRIPTION/resourceGroups/$RG\"]
   }"
+  if [[ -n "$id" ]]; then
+    az role definition update -o none --role-definition "$definition"
+    return
+  fi
+  az role definition create -o none --role-definition "$definition"
   # New role definitions take a moment to replicate.
   sleep 20
 }
@@ -85,7 +105,6 @@ assign_role() {
 grant_vm_sleep() {
   say "VM may hibernate itself (nothing else)"
   ensure_role "$ROLE_SLEEPER" '[
-    "Microsoft.Compute/virtualMachines/read",
     "Microsoft.Compute/virtualMachines/deallocate/action"]'
   local principal
   principal="$(az vm show -g "$RG" -n "$VM" --query identity.principalId -o tsv)"
@@ -113,7 +132,6 @@ create_function() {
   az functionapp cors add -g "$RG" -n "$FUNC_APP" \
     --allowed-origins "$PAGES_ORIGIN" -o none 2>/dev/null || true
   ensure_role "$ROLE_WAKER" '[
-    "Microsoft.Compute/virtualMachines/read",
     "Microsoft.Compute/virtualMachines/instanceView/read",
     "Microsoft.Compute/virtualMachines/start/action"]'
   local principal
@@ -127,7 +145,9 @@ deploy_function() {
   say "deploy the wake Function code"
   local zip
   zip="$(mktemp -d)/wake.zip"
-  (cd "$HERE/wake_function" && zip -q -r "$zip" . -x '__pycache__/*')
+  # Only the runtime files: never a local.settings.json or a cache.
+  (cd "$HERE/wake_function" && zip -q "$zip" \
+    function_app.py wake_logic.py host.json requirements.txt)
   az functionapp deployment source config-zip -g "$RG" -n "$FUNC_APP" \
     --src "$zip" --build-remote true -o none
   rm -f "$zip"
@@ -140,8 +160,7 @@ main() {
   create_function
   say "done"
   echo "Game:      https://$SITE_HOST"
-  echo "Wake API:  https://$(az functionapp show -g "$RG" -n "$FUNC_APP" \
-    --query defaultHostName -o tsv)/api/wake"
+  echo "Wake API:  https://$(function_host)/api/wake"
 }
 
 if [[ "${1:-}" == "--function-only" ]]; then

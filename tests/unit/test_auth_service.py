@@ -14,6 +14,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from scripts import create_admin
 from src.business.auth_service import (
+    AdminProvisioningError,
     AuthService,
     RegistrationError,
     is_safe_redirect,
@@ -398,19 +399,36 @@ def test_is_safe_redirect_rejects_parsed_scheme_or_netloc(
     assert is_safe_redirect("/start") is False
 
 
-@pytest.mark.parametrize("existing", [False, True])
-def test_upsert_admin(existing: bool) -> None:
-    """Create or promote an account, replacing any old password hash."""
-    user = User(id=7, username="Operator", password_hash="old", is_admin=False)
-    repo = FakeUserRepository([user] if existing else [])
+def test_upsert_admin_creates_a_new_admin() -> None:
+    """Create the admin with the supplied hash."""
+    repo = FakeUserRepository([])
     password_hash = generate_password_hash("replacement123")
     admin = AuthService(repo).upsert_admin("operator", password_hash)
     assert repo.get_by_username("OPERATOR") is admin
     assert admin.is_admin is True
     assert admin.password_hash == password_hash
     assert repo.commit_count == 1
-    if existing:
-        assert admin is user
+
+
+def test_upsert_admin_resets_an_existing_admins_password() -> None:
+    """Replace an existing admin's hash."""
+    user = User(id=7, username="Operator", password_hash="old", is_admin=True)
+    repo = FakeUserRepository([user])
+    admin = AuthService(repo).upsert_admin("operator", "scrypt:new")
+    assert admin is user
+    assert admin.password_hash == "scrypt:new"
+    assert repo.commit_count == 1
+
+
+def test_upsert_admin_never_promotes_a_player() -> None:
+    """Refuse a name a player registered, leaving the account untouched."""
+    user = User(id=7, username="Operator", password_hash="old", is_admin=False)
+    repo = FakeUserRepository([user])
+    with pytest.raises(AdminProvisioningError, match="belongs to a player"):
+        AuthService(repo).upsert_admin("operator", "scrypt:new")
+    assert user.is_admin is False
+    assert user.password_hash == "old"
+    assert repo.commit_count == 0
 
 
 @pytest.mark.parametrize(
@@ -430,16 +448,14 @@ def test_upsert_admin_rejects_invalid_input(
     assert not repo.mock_calls
 
 
-def test_upsert_admin_handles_concurrent_registration() -> None:
-    """Promote the user that won a concurrent username insertion."""
-    user = User(username="Operator", password_hash="old", is_admin=False)
+def test_upsert_admin_refuses_a_name_registered_concurrently() -> None:
+    """Refuse when a player claims the name between lookup and insert."""
     repo = Mock(spec=FakeUserRepository)
-    repo.get_by_username.side_effect = (None, user)
+    repo.get_by_username.return_value = None
     repo.add.side_effect = DuplicateUsernameError("duplicate")
-    assert AuthService(repo).upsert_admin("operator", "scrypt:fake") is user
-    assert user.is_admin is True
-    assert user.password_hash == "scrypt:fake"
-    repo.commit.assert_called_once_with()
+    with pytest.raises(AdminProvisioningError, match="belongs to a player"):
+        AuthService(repo).upsert_admin("operator", "scrypt:fake")
+    repo.commit.assert_not_called()
 
 
 @pytest.mark.parametrize("existing", [False, True])
@@ -448,8 +464,8 @@ def test_create_admin_main_saves_account(
     capsys: pytest.CaptureFixture[str],
     existing: bool,
 ) -> None:
-    """Read a hash from stdin and create or promote the requested user."""
-    initial = User(username="operator", password_hash="old", is_admin=False)
+    """Read a hash from stdin and create the admin or reset its password."""
+    initial = User(username="operator", password_hash="old", is_admin=True)
     repo = FakeUserRepository([initial] if existing else [])
     database = Mock()
     monkeypatch.setattr(create_admin, "db", database)

@@ -62,12 +62,18 @@ class BudgetLedger:
         total_cap_usd: float,
         daily_cap_usd: float,
         clock: Callable[[], datetime],
+        *,
+        caps: Callable[[], tuple[float, float]] | None = None,
     ) -> None:
-        """Initialize with the usage store, model prices, caps, and clock."""
+        """Initialize with the usage store, model prices, caps, and clock.
+
+        ``caps``, when given, returns the current ``(total, daily)`` caps
+        and is read before every check, so a cap an admin lowers applies
+        to the very next call. Otherwise the fixed caps are used.
+        """
         self._usage = usage
         self._prices = prices
-        self._total_cap_usd = total_cap_usd
-        self._daily_cap_usd = daily_cap_usd
+        self._caps = caps or (lambda: (total_cap_usd, daily_cap_usd))
         self._clock = clock
 
     def _price_for(self, model: str) -> ModelPrice:
@@ -110,9 +116,10 @@ class BudgetLedger:
 
     def remaining(self) -> tuple[float, float]:
         """Return nonnegative total and daily USD balances, respectively."""
+        total_cap, daily_cap = self._caps()
         return (
-            max(0.0, self._total_cap_usd - self._usage.total_spent()),
-            max(0.0, self._daily_cap_usd - self._spent_today()),
+            max(0.0, total_cap - self._usage.total_spent()),
+            max(0.0, daily_cap - self._spent_today()),
         )
 
     def reserve(self, usage: Usage, purpose: str) -> LlmUsageRecord:
@@ -176,15 +183,16 @@ class BudgetLedger:
 
     def _check_room(self, cost: float) -> None:
         """Raise unless ``cost`` fits under both caps."""
+        total_cap, daily_cap = self._caps()
         total = self._usage.total_spent()
-        if total + cost > self._total_cap_usd:
+        if total + cost > total_cap:
             raise BudgetExceededError(
                 f"Total cap: ${total:.4f} spent, this call could cost "
-                f"${cost:.4f}, cap ${self._total_cap_usd:g}."
+                f"${cost:.4f}, cap ${total_cap:g}."
             )
         today = self._spent_today()
-        if today + cost > self._daily_cap_usd:
+        if today + cost > daily_cap:
             raise BudgetExceededError(
                 f"Daily cap: ${today:.4f} spent today, this call could cost "
-                f"${cost:.4f}, cap ${self._daily_cap_usd:g}."
+                f"${cost:.4f}, cap ${daily_cap:g}."
             )

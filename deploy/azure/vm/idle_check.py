@@ -23,6 +23,8 @@ IMDS = "http://169.254.169.254/metadata"
 ARM = "https://management.azure.com"
 COMPUTE_API = "2024-07-01"
 ACCESS_LOG = Path("/var/log/rokos-caddy/access.log")
+# Caddy rolls the log at 5 MiB and keeps two old files beside it.
+ROLLED_LOGS = "access-*.log"
 STATE_FILE = Path("/var/lib/rokos/idle.json")
 # The timer runs every 5 minutes. A gap of more than this between two
 # checks means the VM was asleep, so the wake counts as activity.
@@ -84,12 +86,28 @@ def should_sleep(
 
 
 def _tail(path: Path) -> list[str]:
-    """Return the last lines of the access log (none if it's missing)."""
+    """Return the last lines of one log file (none if it's missing)."""
     if not path.exists():
         return []
     with path.open("rb") as log:
         log.seek(max(0, path.stat().st_size - TAIL_BYTES))
         return log.read().decode("utf-8", "replace").splitlines()
+
+
+def _log_lines(current: Path) -> list[str]:
+    """Return lines from the current log and the newest rolled one.
+
+    Right after a roll the current file can be empty, so the last
+    visit is in the rolled file.
+    """
+    rolled = sorted(current.parent.glob(ROLLED_LOGS), key=_mtime)
+    newest = rolled[-1:] if rolled else []
+    return [line for path in [*newest, current] for line in _tail(path)]
+
+
+def _mtime(path: Path) -> float:
+    """Return a file's modification time."""
+    return path.stat().st_mtime
 
 
 def _imds(path: str) -> dict:
@@ -132,7 +150,7 @@ def main() -> int:
     since = awake_since(state, now)
     STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
     STATE_FILE.write_text(json.dumps(state))
-    visit = last_visit(_tail(ACCESS_LOG), host)
+    visit = last_visit(_log_lines(ACCESS_LOG), host)
     if not should_sleep(visit, since, now, idle_minutes):
         return 0
     stamp = datetime.fromtimestamp(max(visit, since)).isoformat()

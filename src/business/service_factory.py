@@ -95,13 +95,15 @@ def build_budget_ledger(settings: LlmSettings) -> BudgetLedger:
     Returns:
         BudgetLedger that records to the llm_usage_records table.
     """
-    total, daily = build_budget_service(settings).effective_caps()
+    caps = build_budget_service(settings).effective_caps
+    total, daily = caps()
     return BudgetLedger(
         LlmUsageRepository(db.session),
         settings.prices,
         total,
         daily,
         partial(datetime.now, UTC),
+        caps=caps,
     )
 
 

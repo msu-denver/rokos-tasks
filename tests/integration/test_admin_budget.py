@@ -158,11 +158,12 @@ def test_admin_budget_get(client: FlaskClient, db_session: Session) -> None:
 def test_admin_budget_save_and_csrf(
     app: Flask, client: FlaskClient, db_session: Session
 ) -> None:
-    """Require CSRF, then save both caps for the next ledger build."""
+    """Require CSRF, then save caps that a running ledger sees at once."""
     admin_id = _login(client, db_session, admin=True)
     app.config["WTF_CSRF_ENABLED"] = True
     settings = load_llm_settings()
-    assert build_budget_ledger(settings).remaining() == (20.0, 5.0)
+    running = build_budget_ledger(settings)
+    assert running.remaining() == (20.0, 5.0)
 
     data = {"daily_usd": "3.25", "total_usd": "14.50"}
     assert client.post(BUDGET_URL, data=data).status_code == 400
@@ -185,6 +186,7 @@ def test_admin_budget_save_and_csrf(
         admin_id,
     )
     assert build_budget_ledger(settings).remaining() == (14.50, 3.25)
+    assert running.remaining() == (14.50, 3.25)
 
 
 def test_admin_budget_invalid(

@@ -26,6 +26,8 @@ TOKEN_API = "2019-08-01"
 STATUS_CACHE_SECONDS = 2.0
 PROBE_TIMEOUT_SECONDS = 3.0
 ARM_TIMEOUT_SECONDS = 10.0
+# urllib follows redirects, so a 3xx never gets here; 4xx or 5xx isn't ready.
+HTTP_ERROR = 400
 
 app = func.FunctionApp(http_auth_level=func.AuthLevel.ANONYMOUS)
 _tokens = TokenCache()
@@ -71,7 +73,7 @@ def _arm(method: str, path: str) -> dict[str, Any]:
 
 
 def _site_answers() -> bool:
-    """Return True if the game's front page answers without a 5xx."""
+    """Return True if the game's front page answers normally (< 400)."""
     request = urllib.request.Request(
         f"{_setting('SITE_URL')}/", headers={"User-Agent": "rokos-wake"}
     )
@@ -79,7 +81,7 @@ def _site_answers() -> bool:
         with urllib.request.urlopen(request, timeout=PROBE_TIMEOUT_SECONDS):
             return True
     except urllib.error.HTTPError as error:
-        return error.code < 500
+        return error.code < HTTP_ERROR
     except (urllib.error.URLError, TimeoutError, OSError):
         return False
 

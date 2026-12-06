@@ -4,7 +4,7 @@ Description: Drives the loading page. It asks the wake Function every two
     seconds (which starts the server if it's asleep), moves the loading
     bar toward where the server should be by now, and sends the player to
     the game the moment it answers. Gives up with a retry button after a
-    few minutes.
+    few minutes. With reduced motion, the bar steps once per poll.
 Author(s): Tyler Black
 */
 
@@ -14,6 +14,11 @@ Author(s): Tyler Black
   const config = window.ROKOS_WAKE;
   const CELLS = 24;
   const POLL_MS = 2000;
+  // A stalled request must not freeze the page or its give-up clock.
+  const REQUEST_TIMEOUT_MS = 8000;
+  const REDUCED_MOTION = window.matchMedia(
+    "(prefers-reduced-motion: reduce)",
+  ).matches;
   const GIVE_UP_MS = 6 * 60 * 1000;
   // Share of the bar for each part: the server waking, then the game.
   const WAKE_SHARE = 0.8;
@@ -99,6 +104,7 @@ Author(s): Tyler Black
         method: "POST",
         body: "",
         cache: "no-store",
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       const state = await reply.json();
       if (state.app) {
@@ -116,8 +122,9 @@ Author(s): Tyler Black
     pollTimer = window.setTimeout(poll, POLL_MS);
   }
 
+  // With reduced motion the bar moves only when a poll returns.
   function tick() {
-    if (!ready && failed.hidden) {
+    if (!REDUCED_MOTION && !ready && failed.hidden) {
       render();
       window.requestAnimationFrame(tick);
     }

@@ -1,6 +1,7 @@
 """
 File: create_admin.py
-Description: Create or promote an administrator using a hash from stdin.
+Description: Create an administrator, or reset an existing admin's
+    password, from a Werkzeug hash read on stdin. Never promotes a player.
 Author(s): Tyler Black
 """
 

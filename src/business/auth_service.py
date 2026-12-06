@@ -22,6 +22,7 @@ USERNAME_TAKEN_ERROR = "That username is taken."
 PASSWORD_SHORT_ERROR = "Password must be at least 8 characters."
 PASSWORD_LONG_ERROR = "Password must be 128 characters or fewer."
 PASSWORD_MISMATCH_ERROR = "Passwords don't match."
+ADMIN_NAME_TAKEN = "That username belongs to a player; pick another."
 _DUMMY_PASSWORD_HASH = generate_password_hash("unused login timing value")
 
 
@@ -133,31 +134,44 @@ class AuthService:
             ) from err
 
     def upsert_admin(self, username: str, password_hash: str) -> User:
-        """Create or promote an admin using a supplied Werkzeug hash."""
+        """Create an admin, or reset an existing admin's password.
+
+        A player's account is never promoted: whoever registered that
+        name (and any session they hold) must not gain admin access.
+
+        Args:
+            username: The admin's username.
+            password_hash: A Werkzeug hash of the admin's password.
+
+        Returns:
+            The admin user.
+
+        Raises:
+            AdminProvisioningError: If an input is malformed or the name
+                belongs to a player.
+        """
         if not USERNAME_PATTERN.fullmatch(username):
             raise AdminProvisioningError(USERNAME_FORMAT_ERROR)
         if not password_hash.startswith(("scrypt:", "pbkdf2:")):
             raise AdminProvisioningError(
                 "A Werkzeug password hash is required."
             )
-
         repo = self._user_repository
         user = repo.get_by_username(username)
         if user is None:
-            candidate = User(
-                username=username, password_hash=password_hash, is_admin=True
-            )
             try:
-                user = repo.add(candidate)
+                user = repo.add(
+                    User(
+                        username=username,
+                        password_hash=password_hash,
+                        is_admin=True,
+                    )
+                )
             except DuplicateUsernameError:
-                # Registration may have claimed the username since lookup.
-                user = repo.get_by_username(username)
-                if user is None:
-                    raise AdminProvisioningError(
-                        "Could not save the administrator."
-                    ) from None
+                raise AdminProvisioningError(ADMIN_NAME_TAKEN) from None
+        elif not user.is_admin:
+            raise AdminProvisioningError(ADMIN_NAME_TAKEN)
         user.password_hash = password_hash
-        user.is_admin = True
         repo.commit()
         return user
 

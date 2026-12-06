@@ -11,8 +11,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$HERE/../.." && pwd)"
 source "$HERE/settings.sh"
 
-wake_host="$(az functionapp show -g "$RG" -n "$FUNC_APP" \
-  --query defaultHostName -o tsv)"
+wake_host="$(function_host)"
+[[ -n "$wake_host" ]] || { echo "No wake Function host" >&2; exit 1; }
 site="$(mktemp -d)"
 trap 'git -C "$REPO_ROOT" worktree remove --force "$site" 2>/dev/null || true' EXIT
 

@@ -2,8 +2,8 @@
 # File: go-live.sh
 # Description: Turns on live LLM mode for the deployed refill job. A
 #     HUMAN runs this, never an agent (.agents/llm-policy.md). It gives the
-#     VM's managed identity the "Cognitive Services OpenAI User" role on
-#     the OpenAI resource (no API key exists anywhere), then sets
+#     VM's managed identity a chat-completions-only role on the OpenAI
+#     resource (no API key exists anywhere), then sets
 #     LLM_MODE=live and CONFIRM_LIVE=yes for the refill job only. The
 #     budget caps stay in force; stop-live.sh turns it off again.
 # Author(s): Tyler Black
@@ -21,11 +21,25 @@ openai_id="$(az cognitiveservices account show -g "$OPENAI_RG" \
 endpoint="$(az cognitiveservices account show -g "$OPENAI_RG" \
   -n "$OPENAI_ACCOUNT" --query properties.endpoint -o tsv)"
 
+# Chat completions only: the built-in OpenAI User role would also allow
+# embeddings, images, and other billable calls the game never makes.
+role="Rokos Tasks OpenAI Chat $SUFFIX"
+if [[ -z "$(az role definition list --name "$role" --query '[0].id' -o tsv)" ]]; then
+  az role definition create -o none --role-definition "{
+    \"Name\": \"$role\",
+    \"Description\": \"Roko's Tasks: chat completions on one Azure OpenAI account\",
+    \"Actions\": [],
+    \"DataActions\": [
+      \"Microsoft.CognitiveServices/accounts/OpenAI/deployments/chat/completions/action\"],
+    \"AssignableScopes\": [\"$openai_id\"]
+  }"
+  sleep 20
+fi
 if [[ -z "$(az role assignment list --assignee "$principal" --scope "$openai_id" \
-    --role "Cognitive Services OpenAI User" --query '[0].id' -o tsv)" ]]; then
+    --role "$role" --query '[0].id' -o tsv)" ]]; then
   az role assignment create --assignee-object-id "$principal" \
     --assignee-principal-type ServicePrincipal \
-    --role "Cognitive Services OpenAI User" --scope "$openai_id" -o none
+    --role "$role" --scope "$openai_id" -o none
 fi
 
 az vm start -g "$RG" -n "$VM" -o none

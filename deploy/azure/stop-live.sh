@@ -12,7 +12,7 @@ principal="$(az vm show -g "$RG" -n "$VM" --query identity.principalId -o tsv)"
 openai_id="$(az cognitiveservices account show -g "$OPENAI_RG" \
   -n "$OPENAI_ACCOUNT" --query id -o tsv)"
 az role assignment delete --assignee "$principal" --scope "$openai_id" \
-  --role "Cognitive Services OpenAI User" 2>/dev/null || true
+  --role "Rokos Tasks OpenAI Chat $SUFFIX" 2>/dev/null || true
 
 az vm start -g "$RG" -n "$VM" -o none
 az vm run-command invoke -g "$RG" -n "$VM" --command-id RunShellScript \

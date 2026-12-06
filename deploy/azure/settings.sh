@@ -24,6 +24,11 @@ ROLE_SLEEPER="Rokos Tasks VM Sleeper $SUFFIX"
 OPENAI_RG=rokos-tasks-rg
 OPENAI_ACCOUNT=rokos-tasks-openai-533e46
 
+function_host() {
+  az functionapp show -g "$RG" -n "$FUNC_APP" \
+    --query properties.defaultHostName -o tsv
+}
+
 vm_id() {
   echo "/subscriptions/$SUBSCRIPTION/resourceGroups/$RG/providers/Microsoft.Compute/virtualMachines/$VM"
 }
