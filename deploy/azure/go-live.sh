@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# File: go-live.sh
+# Description: Turns on live LLM mode for the deployed refill job. A
+#     HUMAN runs this, never an agent (.agents/llm-policy.md). It gives the
+#     VM's managed identity the "Cognitive Services OpenAI User" role on
+#     the OpenAI resource (no API key exists anywhere), then sets
+#     LLM_MODE=live and CONFIRM_LIVE=yes for the refill job only. The
+#     budget caps stay in force; stop-live.sh turns it off again.
+# Author(s): Tyler Black
+set -euo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+source "$HERE/settings.sh"
+
+read -r -p "Turn on live LLM spending for https://$SITE_HOST? [type yes] " ok
+[[ "$ok" == "yes" ]] || { echo "Not changed."; exit 1; }
+
+principal="$(az vm show -g "$RG" -n "$VM" --query identity.principalId -o tsv)"
+openai_id="$(az cognitiveservices account show -g "$OPENAI_RG" \
+  -n "$OPENAI_ACCOUNT" --query id -o tsv)"
+endpoint="$(az cognitiveservices account show -g "$OPENAI_RG" \
+  -n "$OPENAI_ACCOUNT" --query properties.endpoint -o tsv)"
+
+if [[ -z "$(az role assignment list --assignee "$principal" --scope "$openai_id" \
+    --role "Cognitive Services OpenAI User" --query '[0].id' -o tsv)" ]]; then
+  az role assignment create --assignee-object-id "$principal" \
+    --assignee-principal-type ServicePrincipal \
+    --role "Cognitive Services OpenAI User" --scope "$openai_id" -o none
+fi
+
+az vm start -g "$RG" -n "$VM" -o none
+az vm run-command invoke -g "$RG" -n "$VM" --command-id RunShellScript \
+  --query 'value[0].message' -o tsv --scripts "
+set -e
+sed -i -e 's#^LLM_MODE=.*#LLM_MODE=live#' \
+  -e 's#^CONFIRM_LIVE=.*#CONFIRM_LIVE=yes#' \
+  -e 's#^AZURE_OPENAI_ENDPOINT=.*#AZURE_OPENAI_ENDPOINT=$endpoint#' \
+  -e 's#^AZURE_OPENAI_AUTH=.*#AZURE_OPENAI_AUTH=managed-identity#' \
+  /etc/rokos/prod.env
+/opt/rokos/deploy/azure/vm/compose.sh up -d refill
+grep -E '^(LLM_MODE|LLM_.*BUDGET|AZURE_OPENAI_AUTH)=' /etc/rokos/prod.env
+"
+echo "Live. Role changes can take a few minutes to reach Azure OpenAI;"
+echo "the refill job retries every minute. Watch it with:"
+echo "  az vm run-command invoke -g $RG -n $VM --command-id RunShellScript \\"
+echo "    --scripts '/opt/rokos/deploy/azure/vm/compose.sh logs --tail 30 refill'"

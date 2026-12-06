@@ -1,0 +1,17 @@
+#cloud-config
+# File: cloud-init.yaml
+# Description: First-boot setup for the game VM. provision.sh fills in the
+#     placeholders. It clones the repo and hands off to bootstrap.sh; no
+#     secret is in this file (bootstrap.sh makes them on the VM).
+# Author(s): Tyler Black
+package_update: true
+package_upgrade: true
+packages:
+  - git
+  - curl
+  - ca-certificates
+  - openssl
+  - unattended-upgrades
+runcmd:
+  - [git, clone, --branch, "__BRANCH__", "__REPO__", /opt/rokos]
+  - [bash, /opt/rokos/deploy/azure/vm/bootstrap.sh, "__SITE_HOST__"]

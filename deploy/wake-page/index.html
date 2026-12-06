@@ -1,0 +1,54 @@
+<!doctype html>
+<!--
+File: index.html
+Description: The game's front door on GitHub Pages. It wakes the game's
+    hibernating server through the wake Function, shows a loading bar
+    while it starts, and sends the player on as soon as the game answers.
+Author(s): Tyler Black
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Roko's Tasks</title>
+  <link rel="icon" href="data:,">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Michroma&family=Space+Mono:ital,wght@0,400;0,700;1,400&family=Syne:wght@700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/components.css">
+  <link rel="stylesheet" href="css/wake.css">
+  <script src="config.js"></script>
+  <script src="wake.js" defer></script>
+</head>
+<body>
+  <main class="wake">
+    <div class="floating-panel floating-panel--form wake-panel">
+      <span class="header-wordmark wake-wordmark">Roko's Tasks</span>
+      <h1 class="wake-title">Game loading</h1>
+
+      <div
+        class="wake-bar"
+        id="wake-bar"
+        role="progressbar"
+        aria-label="Game loading"
+        aria-valuemin="0"
+        aria-valuemax="100"
+        aria-valuenow="0"
+      ></div>
+
+      <p class="wake-readout">
+        <span id="wake-phase">Waking</span>
+        <span id="wake-percent">0%</span>
+      </p>
+
+      <div class="wake-failed" id="wake-failed" hidden>
+        <p class="wake-failed-text" role="alert">The Overlord is not answering.</p>
+        <button type="button" class="btn btn-primary" id="wake-retry">Try again</button>
+      </div>
+
+    </div>
+  </main>
+</body>
+</html>
