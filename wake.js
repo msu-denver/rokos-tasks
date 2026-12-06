@@ -4,7 +4,8 @@ Description: Drives the loading page. It asks the wake Function every two
     seconds (which starts the server if it's asleep), moves the loading
     bar toward where the server should be by now, and sends the player to
     the game the moment it answers. Gives up with a retry button after
-    15 minutes. With reduced motion, the bar steps once per poll.
+    config.giveUpSeconds (15 minutes). With reduced motion, the bar steps
+    once per poll.
 Author(s): Tyler Black
 */
 
@@ -14,13 +15,18 @@ Author(s): Tyler Black
   const config = window.ROKOS_WAKE;
   const CELLS = 24;
   const POLL_MS = 2000;
-  // A stalled request must not freeze the page or its give-up clock. The
-  // Function can take about 13 s at worst (an Azure read, then a probe).
-  const REQUEST_TIMEOUT_MS = 20000;
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-  // A VM caught going to sleep must finish (up to ~12 min) before it can
-  // start again, so the page waits that long before giving up.
-  const GIVE_UP_MS = 15 * 60 * 1000;
+
+  /** A positive number of seconds from config.js, else the default. */
+  function seconds(value, fallback) {
+    const number = Number(value);
+    return number > 0 ? number : fallback;
+  }
+
+  // Defaults keep the page working with an older, cached config.js.
+  const REQUEST_TIMEOUT_MS = seconds(config.requestTimeoutSeconds, 20) * 1000;
+  const GIVE_UP_MS = seconds(config.giveUpSeconds, 900) * 1000;
+  const RESUME_SECONDS = seconds(config.resumeSeconds, 15);
   // Share of the bar for each part: the server waking, then the game.
   const WAKE_SHARE = 0.8;
   const READY_SHARE = 0.97;
@@ -64,7 +70,7 @@ Author(s): Tyler Black
       const game = eased(now - runningAt, GAME_START_SECONDS);
       return WAKE_SHARE + (READY_SHARE - WAKE_SHARE) * game;
     }
-    return WAKE_SHARE * eased(now - startedAt, config.resumeSeconds);
+    return WAKE_SHARE * eased(now - startedAt, RESUME_SECONDS);
   }
 
   function render(phase) {
