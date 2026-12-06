@@ -8,8 +8,8 @@ A comedic coding game: an AI Overlord gives timed feature requests, and you writ
 | --- | --- |
 | Richard Nash Hall | Product Owner |
 | Riley Drenth | Scrum Master |
-| Stephanie Rivera-Martinez| Developer |
-| Cameron Greeson| Developer |
+| Stephanie Rivera-Martinez | Developer |
+| Cameron Greeson | Developer |
 | Tyler Black | Developer |
 
 **Jump to:** [Run](#run-it) · [Docker cheatsheet](#docker-cheatsheet) · [Test](#test-it) · [Rules](#rules) · [Docs](#docs) · [Course deliverables](#course-deliverables)
@@ -334,18 +334,18 @@ User value: 3 = high, 2 = medium, 1 = low. Story points: Fibonacci. Priority sco
 | US5 | 5 | 3 | 8 | 0.38 | US4 | Required |
 | US6 | 6 † | 3 | 13 | 0.23 | US4 | Required |
 | US7 | 7 † | 3 | 5 | 0.60 | US6 | Required |
-| US11 | 8 ‡ | 3 | 13 | 0.23 | US3, US6 | Required |
-| US8 | 9 | 2 | 3 | 0.67 | US6, US7 | Required |
+| US8 | 8 | 2 | 3 | 0.67 | US6, US7 | Required |
+| US9 | 9 | 2 | 3 | 0.67 | US7 | Required |
 | US10 | 10 | 2 | 3 | 0.67 | US6, US7, US8 | Required |
-| US9 | 11 † | 2 | 3 | 0.67 | US7 | Required |
-| US13 | 12 ‡ | 1 | 2 | 0.50 | US7, US8 | Optional |
-| US12 | 13 | 2 | 3 | 0.67 | US10 | Optional |
-| US15 | 14 | 2 | 3 | 0.67 | US5, US6 | Optional |
+| US11 | 11 | 3 | 13 | 0.23 | US3, US6 | Required |
+| US12 | 12 | 2 | 3 | 0.67 | US10 | Optional |
+| US15 | 13 | 2 | 3 | 0.67 | US5, US6 | Optional |
+| US13 | 14 | 1 | 2 | 0.50 | US7, US8 | Optional |
 | US14 | 15 | 1 | 2 | 0.50 | US9 | Optional |
 
 **Totals:** 58 required points, 10 optional points, 68 points in the backlog.
 
-† Ranked earlier because of dependencies. ‡ Ranked by team decision. Reasons: [roadmap §12](docs/roadmap.md#12-product-backlog).
+Required stories rank above optional ones, and within each group stories are ranked by priority score. † Ranked earlier because later stories depend on it. How the backlog changed since Sprint 0: [scrum/SPRINT_PLANNING.md](scrum/SPRINT_PLANNING.md).
 
 ### Dependency Diagram
 
@@ -382,19 +382,18 @@ flowchart TD
 ```
 Team capacity (story points per sprint): 18
 
-Justification: Sprint 1 planned 18 points and finished 10 (US1–US4);
-US5 carried over. Sprint 2 planned 26 and finished all 26 (US5, US6, US7),
-over Thanksgiving. 18 stays the target.
+Justification: five team members with full course loads (other class
+projects, exams, and Thanksgiving in Sprint 2), and a short five-day Sprint 1.
 ```
 
 | Sprint | User stories (in order) | Story points planned | Points remaining after sprint | Dependencies checked (Y/N) |
 | --- | --- | :---: | :---: | :---: |
-| Sprint 1 (11/18–11/22) | US1, US2, US3, US4 (US5 carried over) | 10 | 58 | Y |
-| Sprint 2 (11/23–11/29) | US5, US6, US7 | 26 | 32 | Y |
-| Sprint 3 (11/30–12/6) | US11, US8, US10, US9 | 22 | 10 | Y |
+| Sprint 1 (11/18–11/22) | US1, US2, US3, US4, US5 | 18 | 50 | Y |
+| Sprint 2 (11/23–11/29) | US6, US7 | 18 | 32 | Y |
+| Sprint 3 (11/30–12/6) | US8, US9, US10, US11 | 22 | 10 | Y |
 | **Total** | **11 stories (all required)** | **58** | **10** | **Y** |
 
-Sprint 2 is 8 points over capacity and Sprint 3 is 4 over. Per-ticket breakdown: [scrum/capacity.md](scrum/capacity.md).
+Sprint 3 is planned 4 points over capacity. The 58 required points can't fit in three sprints of 18, and every required story had to be planned, so the overflow went into the last sprint. Points remaining count the whole 68-point backlog, optional stories included. The original Sprint 0 plan, the Sprint 2 re-plan, and what each sprint actually finished: [scrum/SPRINT_PLANNING.md](scrum/SPRINT_PLANNING.md).
 
 Sprint goals, dependency checks, and stretch order: [roadmap §13](docs/roadmap.md#13-sprint-plan).
 
@@ -420,8 +419,11 @@ Source: [uml/class.wsd](uml/class.wsd). Class responsibilities: [roadmap §14.3]
 
 | Document | What it shows | Where |
 | --- | --- | --- |
-| Product backlog and release plan | Scored stories, capacity, and sprint goals | [Product Backlog](#product-backlog), [Sprint Planning](#sprint-planning), [scrum/capacity.md](scrum/capacity.md) |
-| Sprint notes | Planning, daily scrums, review, and retrospective for each sprint | [scrum/](scrum/) (`scrum/sprint_N/`) |
+| Product backlog and release plan | Scored stories, capacity, and the sprint plan | [Product Backlog](#product-backlog), [Sprint Planning](#sprint-planning) |
+| Sprint planning | Product goal, original stories and backlog, the Sprint 2 re-plan, each sprint's planning meeting, planned vs. actual | [scrum/SPRINT_PLANNING.md](scrum/SPRINT_PLANNING.md) |
+| Daily standups | Asynchronous Discord standup logs, by sprint | [scrum/DAILY_STANDUPS.md](scrum/DAILY_STANDUPS.md) |
+| Creative section | UI, story, and Overlord design decisions, by sprint | [scrum/CREATIVE_SECTION.md](scrum/CREATIVE_SECTION.md) |
+| Reviews and retrospectives | Work finished in each sprint, and what the team changed after it | [scrum/REVIEWS_AND_RETROSPECTIVES.md](scrum/REVIEWS_AND_RETROSPECTIVES.md) |
 | Story issues | Each story's acceptance criteria and tasks, as posted to GitHub | [scrum/sprint_1/issues/](scrum/sprint_1/issues/) |
 | Board | To Do → In Progress → In Review → Done (GitHub Projects) | _TBD (board link)_ |
 | Burndown chart | Remaining story points by date | [Burndown Chart](#burndown-chart) |

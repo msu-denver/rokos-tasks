@@ -2,7 +2,7 @@
 File: run_ui.js
 Description: Connects local Python execution to the shared game console,
     Run and Stop controls, and interactive player input.
-Author(s): Steph Rivera, Cameron Greeson
+Author(s): Steph Rivera, Cameron Greeson, Tyler Black
 */
 
 import {create_player} from "./play.js";
@@ -95,7 +95,8 @@ export function init_run(
   function update_controls() {
     parts.run.disabled = state !== "ready" || submitting;
     parts.stop.disabled = state !== "running";
-    parts.submit.disabled = state === "running" || submitting;
+    // Submit stays live while a program runs: it stops the program first.
+    parts.submit.disabled = submitting;
 
     if (["idle", "loading", "restarting"].includes(state)) {
       parts.run.textContent = "Loading Python…";
@@ -229,6 +230,9 @@ export function init_run(
     submitting = value;
 
     if (submitting) {
+      // A program waiting at input() never ends on its own, so Submit
+      // stops it, just as the timer does at 00:00.
+      if (state === "running") player.stop();
       parts.output.hidden = true;
     }
 
