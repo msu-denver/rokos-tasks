@@ -74,7 +74,7 @@ function restore_final_verdict(panel) {
     const saved = sessionStorage.getItem(FINAL_VERDICT_KEY);
     sessionStorage.removeItem(FINAL_VERDICT_KEY);
 
-    if (!saved) return;
+    if (!saved || !panel.hidden) return;
 
     const {run_id, verdict} = JSON.parse(saved);
 

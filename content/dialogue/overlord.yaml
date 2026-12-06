@@ -28,8 +28,8 @@ fail_crash:
   - "I requested a working program, not an exception."
 
 fail_timeout:
-  - "Your program appears to have forgotten the concept of time."
-  - "I have terminated your excessively optimistic execution."
+  - "You appear to have forgotten the concept of time."
+  - "Your allocated time has expired. How predictable."
   - "Infinite patience is not among my capabilities."
 
 pass:

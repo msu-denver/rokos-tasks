@@ -9,9 +9,14 @@ Author(s): Steph Rivera
          {% if result and result.status == "lost" %}
          data-final-run="{{ run_id }}"
          {% endif %}
-         aria-label="Verdict" hidden>
-  <h2 class="game-verdict-heading" data-testid="game-verdict-heading"></h2>
-  <p class="game-verdict-reason" data-testid="game-verdict-reason"></p>
+         aria-label="Verdict"
+         {% if not initial_verdict %}hidden{% endif %}>
+  <h2 class="game-verdict-heading" data-testid="game-verdict-heading">
+    {{- initial_verdict.heading if initial_verdict else "" -}}
+  </h2>
+  <p class="game-verdict-reason" data-testid="game-verdict-reason">
+    {{- initial_verdict.reason if initial_verdict else "" -}}
+  </p>
   <p class="game-verdict-reason" data-testid="game-verdict-turn" hidden></p>
   <pre class="game-verdict-code" data-testid="game-verdict-inputs" hidden></pre>
   <div class="game-verdict-screen" data-testid="game-verdict-screen" hidden>

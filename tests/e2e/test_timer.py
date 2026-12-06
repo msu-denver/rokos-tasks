@@ -106,6 +106,13 @@ def test_expired_stage_costs_a_life_when_opened(
     assert _lives(browser) == "3 of 4 lives"
     assert 230 <= _timer_seconds(browser) <= 240
 
+    _assert_expiration_feedback(browser)
+
+    browser.refresh()
+
+    assert _lives(browser) == "3 of 4 lives"
+    assert not browser.find_element(*selector("game-verdict")).is_displayed()
+
 
 @requires_host_play
 @pytest.mark.e2e
@@ -506,3 +513,64 @@ def test_dialogue_scrolls_without_moving_prompt(
 
     assert prompt.is_displayed()
     assert prompt.text == original_prompt
+
+
+def _assert_expiration_feedback(browser: webdriver.Chrome) -> None:
+    """Verify an expired stage explains the failure without fake output."""
+    WebDriverWait(browser, 10).until(
+        expected_conditions.visibility_of_element_located(
+            selector("game-verdict")
+        )
+    )
+
+    heading = browser.find_element(*selector("game-verdict-heading"))
+    assert heading.text == "Human hallucination detected"
+
+    reason = browser.find_element(*selector("game-verdict-reason"))
+    assert reason.text == "The stage's time ran out before you submitted."
+
+    for test_id in (
+        "game-verdict-turn",
+        "game-verdict-inputs",
+        "game-verdict-screen",
+        "game-verdict-frame",
+        "game-verdict-traceback",
+    ):
+        assert not browser.find_element(*selector(test_id)).is_displayed()
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("tier", ["beginner", "hard"])
+def test_expiration_on_final_life_shows_feedback(
+    browser: webdriver.Chrome,
+    live_server: str,
+    db_session: Session,
+    seeded_beginner: int,
+    tier: str,
+) -> None:
+    """US10: an expired final life shows accurate game-over feedback."""
+    start_run(browser, live_server, db_session, "beginner")
+
+    run_id = int(browser.current_url.rsplit("/", 1)[1])
+    run = db_session.get_one(GameRun, run_id)
+    run.difficulty = tier
+    run.lives = 1
+    db_session.commit()
+
+    _started_ago(browser, db_session, timedelta(minutes=10))
+
+    WebDriverWait(browser, 10).until(
+        expected_conditions.visibility_of_element_located(
+            selector("game-result")
+        )
+    )
+
+    heading = browser.find_element(*selector("game-result-heading"))
+    assert heading.text == "Game over"
+
+    _assert_expiration_feedback(browser)
+
+    db_session.expire_all()
+    run = db_session.get_one(GameRun, run_id)
+    assert run.status == "lost"
+    assert run.lives == 0

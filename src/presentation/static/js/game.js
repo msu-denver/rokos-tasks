@@ -45,6 +45,11 @@ const editor_element = document.querySelector(".game-editor");
 const editor = init_editor(editor_element, stage_data.checkpoint);
 const show_console = init_console(by_test_id("game-console"), editor_element);
 
+// Show server-rendered feedback when returning to an expired stage.
+if (!by_test_id("game-verdict").hidden) {
+  show_console();
+}
+
 const {set_submitting, set_input_style, stop_program} = init_run(
   document.querySelector(".game-editor-panel"),
   () => editor.get_code(),

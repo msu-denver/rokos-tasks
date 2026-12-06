@@ -28,7 +28,9 @@ from src.business.dialogue_service import (
     event_for_verdict,
 )
 from src.business.difficulty import Difficulty
+from src.business.feedback_policy import FeedbackPolicy
 from src.business.game_service import (
+    STAGE_TIMEOUT,
     ActiveRunExistsError,
     GameService,
     RunNotFoundError,
@@ -132,6 +134,7 @@ def play(run_id: int) -> Response | str:
         history = _dialogue_history(run_id)
         result = None
         lines = []
+        initial_verdict = None
 
         if stage is None:
             result = game.get_result_view(current_user.id, run_id)
@@ -151,6 +154,14 @@ def play(run_id: int) -> Response | str:
 
             _save_dialogue(history)
 
+        if expired:
+            difficulty = (
+                stage.difficulty if stage is not None else result.difficulty
+            )
+            initial_verdict = FeedbackPolicy.for_tier(difficulty).serialize(
+                STAGE_TIMEOUT
+            )
+
     except RunNotFoundError:
         abort(404)
 
@@ -161,6 +172,7 @@ def play(run_id: int) -> Response | str:
             result=result,
             run_id=run_id,
             overlord_lines=lines,
+            initial_verdict=initial_verdict,
             escalation_lines=(
                 dialogue.escalation_lines() if stage is not None else {}
             ),
