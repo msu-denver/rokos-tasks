@@ -54,7 +54,9 @@ NOW = 1_800_000_000.0
         ([], "unknown"),
     ],
 )
-def test_power_state_names_each_azure_state(codes: list[str], state: str) -> None:
+def test_power_state_names_each_azure_state(
+    codes: list[str], state: str
+) -> None:
     assert wake.power_state(codes) == state
 
 
@@ -228,7 +230,9 @@ def test_main_hibernates_again_when_woken_soon_after_a_request(
         (NOW - 7200, NOW - 120, False),
     ],
 )
-def test_should_sleep_after_an_idle_hour(visit: float, since: float, sleeps: bool) -> None:
+def test_should_sleep_after_an_idle_hour(
+    visit: float, since: float, sleeps: bool
+) -> None:
     assert idle.should_sleep(visit, since, NOW, 60) is sleeps
 
 
@@ -252,7 +256,9 @@ def test_log_lines_without_any_log(tmp_path: Path) -> None:
     assert idle._log_lines(tmp_path / "access.log") == []
 
 
-def test_main_hibernates_when_idle_and_marks_the_check(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_main_hibernates_when_idle_and_marks_the_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     log = tmp_path / "access.log"
     log.write_text(_line(HOST, NOW - 4000) + "\n")
     state_file = tmp_path / "idle.json"
@@ -272,7 +278,9 @@ def test_main_hibernates_when_idle_and_marks_the_check(tmp_path: Path, monkeypat
     assert json.loads(state_file.read_text()) == {"last_check": NOW}
 
 
-def test_main_stays_awake_with_a_recent_visitor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_main_stays_awake_with_a_recent_visitor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     log = tmp_path / "access.log"
     log.write_text(_line(HOST, NOW - 60) + "\n")
     monkeypatch.setattr(idle, "ACCESS_LOG", log)
@@ -284,7 +292,9 @@ def test_main_stays_awake_with_a_recent_visitor(tmp_path: Path, monkeypatch: pyt
     assert idle.main() == 0
 
 
-def test_main_restores_state_when_hibernate_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_main_restores_state_when_hibernate_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     state_file = tmp_path / "idle.json"
     before = {"last_check": NOW - 300, "awake_since": NOW - 9000}
     state_file.write_text(json.dumps(before))

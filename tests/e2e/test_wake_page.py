@@ -39,6 +39,7 @@ class WakeStub:
     """The scripted wake Function: one reply per poll, the last repeated."""
 
     def __init__(self) -> None:
+        """Start with no replies and the real 15-minute give-up."""
         self.replies: list[tuple[int, str]] = []
         self.give_up_seconds = 900
         self.polls = 0
