@@ -3,8 +3,8 @@ File: wake.js
 Description: Drives the loading page. It asks the wake Function every two
     seconds (which starts the server if it's asleep), moves the loading
     bar toward where the server should be by now, and sends the player to
-    the game the moment it answers. Gives up with a retry button after a
-    few minutes. With reduced motion, the bar steps once per poll.
+    the game the moment it answers. Gives up with a retry button after
+    15 minutes. With reduced motion, the bar steps once per poll.
 Author(s): Tyler Black
 */
 
@@ -19,11 +19,13 @@ Author(s): Tyler Black
   const REDUCED_MOTION = window.matchMedia(
     "(prefers-reduced-motion: reduce)",
   ).matches;
-  const GIVE_UP_MS = 6 * 60 * 1000;
+  // A VM caught going to sleep must finish (up to ~12 min) before it can
+  // start again, so the page waits that long before giving up.
+  const GIVE_UP_MS = 15 * 60 * 1000;
   // Share of the bar for each part: the server waking, then the game.
   const WAKE_SHARE = 0.8;
   const READY_SHARE = 0.97;
-  const GAME_START_SECONDS = 8;
+  const GAME_START_SECONDS = 12;
   const PHASES = {
     waking: "Waking",
     starting: "Starting",

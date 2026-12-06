@@ -8,6 +8,7 @@ Author(s): Tyler Black
 window.ROKOS_WAKE = {
   wakeUrl: "__WAKE_URL__",
   siteUrl: "__SITE_URL__",
-  // About how long the server takes to wake, measured on the real VM.
-  resumeSeconds: 45,
+  // Time constant for the VM's part of the bar. Measured 2026-12-06: the
+  // VM runs 17 s after the wake call and the game answers at 40 s.
+  resumeSeconds: 15,
 };

@@ -17,7 +17,14 @@ the game answers.
 | `vm/idle_check.py` (systemd timer, every 5 min) | After `IDLE_MINUTES` (60) with no visitors, hibernates the VM using the VM's own identity, which may only hibernate itself. A visitor is a request to the game's host name that carries a cookie, so bots don't keep it awake. |
 
 Waking from hibernation restores memory, so the containers are already
-running: no boot, no Compose start, no migrations.
+running: no boot, no Compose start, no migrations. Measured 2026-12-06:
+the VM runs 17 s after the wake call, and the game answers at **40 s**
+(a cold boot takes 2–4 minutes).
+
+Going to sleep is slower: Azure took about **12 minutes** to write the
+VM's memory to disk. A visitor who arrives during that window waits for it
+to finish, then for the 40 s wake; the loading page waits up to 15 minutes
+before offering a retry.
 
 ## Security
 
@@ -26,7 +33,11 @@ running: no boot, no Compose start, no migrations.
 - Secrets (`SECRET_KEY`, the database password) are generated on the VM by
   `vm/bootstrap.sh` into `/etc/rokos/prod.env` (root-only). They never leave the VM.
 - No Azure OpenAI key exists. In live mode the refill job signs in with the
-  VM's managed identity (`AZURE_OPENAI_AUTH=managed-identity`).
+  VM's managed identity (`AZURE_OPENAI_AUTH=managed-identity`), whose role
+  allows chat completions on this one account and nothing else.
+- Player programs (the runner) can't reach the internet or Azure's
+  instance metadata service, so they can't borrow the VM's identity.
+- `scripts/create_admin.py` never promotes an existing player account.
 - Admin passwords are hashed before they reach the VM.
 
 ## Spending
