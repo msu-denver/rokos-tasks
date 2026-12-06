@@ -7,6 +7,7 @@ Description: Fails when a source file under src/, tests/, scripts/, or
 Author(s): Tyler Black
 """
 
+import re
 import sys
 from pathlib import Path
 
@@ -21,7 +22,7 @@ HEADER_OPENERS = {
 HEADER_SEARCH_LINES = 15
 # A static page (not a Jinja template) must start with its doctype, so its
 # header is an HTML comment right after it.
-DOCTYPE = "<!doctype html>"
+DOCTYPE = re.compile(r"<!doctype\s+html\s*>", re.IGNORECASE)
 STATIC_PAGE_OPENER = "<!--"
 
 
@@ -40,9 +41,10 @@ def header_problems(path: Path) -> list[str]:
         return []
 
     opener = HEADER_OPENERS[path.suffix]
-    if path.suffix == ".html" and text.lower().startswith(DOCTYPE):
+    doctype = DOCTYPE.match(text) if path.suffix == ".html" else None
+    if doctype:
         opener = STATIC_PAGE_OPENER
-        text = text[len(DOCTYPE) :]
+        text = text[doctype.end() :]
     if not text.lstrip().startswith(opener):
         return [f"{path}: header must open the file with {opener}"]
 

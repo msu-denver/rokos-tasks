@@ -55,7 +55,14 @@ sed -i -e 's#^LLM_MODE=.*#LLM_MODE=live#' \
   -e 's#^AZURE_OPENAI_ENDPOINT=.*#AZURE_OPENAI_ENDPOINT=$endpoint#' \
   -e 's#^AZURE_OPENAI_AUTH=.*#AZURE_OPENAI_AUTH=managed-identity#' \
   /etc/rokos/prod.env
+# sed changes only lines that exist: check every one it had to set.
+grep -qx 'LLM_MODE=live' /etc/rokos/prod.env
+grep -qx 'CONFIRM_LIVE=yes' /etc/rokos/prod.env
+grep -qx 'AZURE_OPENAI_ENDPOINT=$endpoint' /etc/rokos/prod.env
+grep -qx 'AZURE_OPENAI_AUTH=managed-identity' /etc/rokos/prod.env
 /opt/rokos/deploy/azure/vm/compose.sh up -d refill
+/opt/rokos/deploy/azure/vm/compose.sh exec -T refill printenv LLM_MODE \
+  | grep -qx live
 grep -E '^(LLM_MODE|LLM_.*BUDGET|AZURE_OPENAI_AUTH)=' /etc/rokos/prod.env
 echo ROKOS-LIVE-ON-5d21
 ")"

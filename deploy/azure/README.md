@@ -42,7 +42,9 @@ before offering a retry.
   each could get the VM's OpenAI and hibernate tokens. The spend caps are
   enforced by the refill job's ledger, not by Azure, so a break-in to the
   web app could call the model outside the caps, up to the
-  subscription's $100 limit. `stop-live.sh` removes that access at once.
+  subscription's $100 limit. `stop-live.sh` turns live mode off and
+  removes that access (Azure can take a few minutes to stop honoring
+  tokens it already issued).
 - `scripts/create_admin.py` never promotes an existing player account.
 - Admin passwords are hashed on your Mac; only the hash reaches the VM
   (see "Create or reset the admin" below).

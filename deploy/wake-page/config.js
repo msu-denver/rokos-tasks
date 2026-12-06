@@ -14,4 +14,7 @@ window.ROKOS_WAKE = {
   // A VM caught going to sleep must finish (up to ~12 min) before it can
   // start again, so the page waits 15 minutes before offering a retry.
   giveUpSeconds: 900,
+  // A stalled request must not freeze the page or its give-up clock. The
+  // Function can take about 13 s at worst (an Azure read, then a probe).
+  requestTimeoutSeconds: 20,
 };

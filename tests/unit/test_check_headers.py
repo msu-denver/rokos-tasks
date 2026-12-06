@@ -47,6 +47,11 @@ def test_empty_file_is_skipped(tmp_path: Path):
             "<!doctype html>\n<!--\nFile: static.html\nDescription: x\n"
             "Author(s): y\n-->\n<html></html>",
         ),
+        (
+            "upper.html",
+            "<!DOCTYPE  HTML >\n<!--\nFile: upper.html\nDescription: x\n"
+            "Author(s): y\n-->\n<html></html>",
+        ),
     ],
 )
 def test_non_python_headers_are_accepted(tmp_path: Path, name, text):

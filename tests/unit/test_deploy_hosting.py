@@ -212,6 +212,7 @@ def test_main_hibernates_again_when_woken_soon_after_a_request(
     monkeypatch.setattr(idle.time, "time", lambda: clock["now"])
     monkeypatch.setattr(idle, "hibernate", lambda: calls.append(clock["now"]))
     monkeypatch.setenv("SITE_HOST", HOST)
+    monkeypatch.setenv("IDLE_MINUTES", "60")
 
     for check in range(13):
         clock["now"] = NOW + check * 300
@@ -271,6 +272,7 @@ def test_main_hibernates_when_idle_and_marks_the_check(
     monkeypatch.setattr(idle.time, "time", lambda: NOW)
     monkeypatch.setattr(idle, "hibernate", lambda: calls.append(1))
     monkeypatch.setenv("SITE_HOST", HOST)
+    monkeypatch.setenv("IDLE_MINUTES", "60")
 
     assert idle.main() == 0
 
@@ -288,6 +290,7 @@ def test_main_stays_awake_with_a_recent_visitor(
     monkeypatch.setattr(idle.time, "time", lambda: NOW)
     monkeypatch.setattr(idle, "hibernate", pytest.fail)
     monkeypatch.setenv("SITE_HOST", HOST)
+    monkeypatch.setenv("IDLE_MINUTES", "60")
 
     assert idle.main() == 0
 
@@ -307,6 +310,7 @@ def test_main_restores_state_when_hibernate_fails(
 
     monkeypatch.setattr(idle, "hibernate", fail)
     monkeypatch.setenv("SITE_HOST", HOST)
+    monkeypatch.setenv("IDLE_MINUTES", "60")
 
     with pytest.raises(OSError):
         idle.main()

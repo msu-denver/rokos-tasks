@@ -14,7 +14,7 @@ import json
 import sys
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any
@@ -66,30 +66,38 @@ def _functions_stub() -> ModuleType:
     return module
 
 
-def _load(name: str, path: Path) -> ModuleType:
-    """Import a deploy script by path (deploy/ isn't a package)."""
+def _load(
+    name: str, path: Path, monkeypatch: pytest.MonkeyPatch
+) -> ModuleType:
+    """Import a deploy script by path for one test.
+
+    deploy/ isn't a package. monkeypatch puts back whatever module held
+    the name before, so other test files keep their own copies.
+    """
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module
+    monkeypatch.setitem(sys.modules, name, module)
     spec.loader.exec_module(module)
     return module
 
 
 @pytest.fixture
-def function_app(monkeypatch: pytest.MonkeyPatch) -> Iterator[ModuleType]:
+def function_app(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     """Load function_app.py fresh, with its settings and no cache."""
     azure = ModuleType("azure")
     azure.functions = _functions_stub()
     monkeypatch.setitem(sys.modules, "azure", azure)
     monkeypatch.setitem(sys.modules, "azure.functions", azure.functions)
-    _load("wake_logic", AZURE / "wake_function" / "wake_logic.py")
-    module = _load("function_app", AZURE / "wake_function" / "function_app.py")
+    function_dir = AZURE / "wake_function"
+    _load("wake_logic", function_dir / "wake_logic.py", monkeypatch)
+    module = _load(
+        "function_app", function_dir / "function_app.py", monkeypatch
+    )
     monkeypatch.setenv("IDENTITY_ENDPOINT", IDENTITY)
     monkeypatch.setenv("IDENTITY_HEADER", "header-secret")
     monkeypatch.setenv("VM_RESOURCE_ID", VM_ID)
     monkeypatch.setenv("SITE_URL", SITE)
-    yield module
-    sys.modules.pop("function_app", None)
+    return module
 
 
 class _Azure:
@@ -213,13 +221,29 @@ def test_wake_reuses_its_status_for_two_seconds(
     monkeypatch.setattr(function_app.urllib.request, "urlopen", azure)
     monkeypatch.setattr(function_app.time, "monotonic", lambda: next(clock))
 
+    reads = []
     for _ in range(3):
         assert _reply(function_app.wake(None)) == {
             "vm": "starting",
             "app": False,
         }
+        reads.append(len(azure.urls("/instanceView")))
 
-    assert len(azure.urls("/instanceView")) == 2
+    assert reads == [1, 1, 2]
+
+
+def test_wake_starts_the_vm_once_for_a_crowd_of_pollers(
+    function_app: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    azure = _Azure("deallocated")
+    clock = iter([100.0, 100.5, 101.0])
+    monkeypatch.setattr(function_app.urllib.request, "urlopen", azure)
+    monkeypatch.setattr(function_app.time, "monotonic", lambda: next(clock))
+
+    for _ in range(3):
+        assert _reply(function_app.wake(None))["vm"] == "asleep"
+
+    assert len(azure.urls("/start")) == 1
 
 
 # --- the VM's hibernate call ---------------------------------------------
@@ -228,7 +252,7 @@ def test_wake_reuses_its_status_for_two_seconds(
 def test_hibernate_deallocates_this_vm_with_hibernation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    idle = _load("idle_check", AZURE / "vm" / "idle_check.py")
+    idle = _load("idle_check", AZURE / "vm" / "idle_check.py", monkeypatch)
     calls: list[urllib.request.Request] = []
     compute = {
         "subscriptionId": "sub-1",

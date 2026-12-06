@@ -30,13 +30,15 @@ function_host() {
     --query properties.defaultHostName -o tsv
 }
 
-# Refuse to deploy local files that differ from what the VM pulls, so the
-# VM, the wake Function, and the loading page ship the same commit.
+# Refuse to deploy local files that differ from the pushed branch, and set
+# DEPLOY_SHA to the commit checked, so the VM, the wake Function, and the
+# loading page all ship that one commit.
 require_pushed() {
   local root
   root="$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
   git -C "$root" fetch -q origin "$BRANCH"
-  if ! git -C "$root" diff --quiet "origin/$BRANCH" -- "$@"; then
+  DEPLOY_SHA="$(git -C "$root" rev-parse "origin/$BRANCH")"
+  if ! git -C "$root" diff --quiet "$DEPLOY_SHA" -- "$@"; then
     echo "Local $* differ from origin/$BRANCH. Push or check out" >&2
     echo "$BRANCH first, so everything deploys from the same commit." >&2
     exit 1

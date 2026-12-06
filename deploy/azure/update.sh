@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # File: update.sh
-# Description: Deploys the latest commit of BRANCH to the game VM: wakes
+# Description: Deploys the latest pushed commit of BRANCH (the same one
+#     for the VM and the wake Function) to the game VM: wakes
 #     it if it's asleep, pulls the branch, and reruns bootstrap.sh, which
 #     keeps the VM's settings, rebuilds the images, and restarts what
 #     changed. Also redeploys the wake Function's code.
@@ -19,7 +20,7 @@ out="$(az vm run-command invoke -g "$RG" -n "$VM" \
 set -e
 cd /opt/rokos
 git fetch -q origin '$BRANCH'
-git checkout -q -B '$BRANCH' 'origin/$BRANCH'
+git checkout -q -B '$BRANCH' '$DEPLOY_SHA'
 git log --oneline -1
 bash deploy/azure/vm/bootstrap.sh '$SITE_HOST' > /var/log/rokos-update.log 2>&1 \
   || { tail -30 /var/log/rokos-update.log; exit 1; }
