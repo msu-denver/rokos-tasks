@@ -22,7 +22,7 @@ Chrome is needed for the Selenium tests.
 
 ```bash
 cp .env.example .env
-make up                       # http://localhost:8000
+make up                       # http://localhost:8001
 ```
 
 **Or locally:**
@@ -396,9 +396,8 @@ Source: [uml/class.wsd](uml/class.wsd). Class responsibilities: [roadmap §14.3]
 
 Remaining story points by date, with ideal and actual lines. Generated from `scrum/burndown.csv`.
 
-<!-- Uncomment once the first chart has been generated:
 ![Burndown chart](pics/burndown.png)
--->
+
 _Added after the first Sprint 1 daily scrum._
 
 ## Testing
