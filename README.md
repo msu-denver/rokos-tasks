@@ -432,10 +432,7 @@ Source: [uml/class.wsd](uml/class.wsd). Class responsibilities: [roadmap §14.3]
 
 ### Burndown Chart
 
-Remaining story points by date, with ideal and actual lines. Generated from `scrum/burndown.csv`.
-
 ![Burndown chart](scrum/burndown.png)
-_Added after the first Sprint 1 daily scrum._
 
 ## Testing
 
