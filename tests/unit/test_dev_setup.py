@@ -3,7 +3,8 @@ File: test_dev_setup.py
 Description: Unit tests for the `make dev` setup: it runs Flask in the
     Compose web-dev service, which waits for the db and the runner and
     joins the sandbox network, while the runner stays internal-only, and
-    `make down` removes web-dev too.
+    `make down` removes web-dev too; the US11 refill job starts with the
+    stack once web has seeded.
 Author(s): Tyler Black, Richard Hall
 """
 
@@ -62,7 +63,7 @@ def test_make_dev_skips_docker_in_ci() -> None:
 
 
 def test_make_down_includes_dev_profile() -> None:
-    """`make down` also removes web-dev, which is in the dev profile."""
+    """`make down` also removes web-dev (dev profile)."""
     recipe = make_recipe("down")
     assert "docker compose --profile dev down" in recipe
 
@@ -103,3 +104,12 @@ def test_runner_stays_internal_only() -> None:
     """The runner publishes no port and its network has no internet."""
     assert "ports:" not in compose_block("runner")
     assert "internal: true" in compose_block("sandbox")
+
+
+def test_refill_waits_for_seeded_web_and_starts_with_the_stack() -> None:
+    """US11: refill starts with `make up`, after web has seeded."""
+    block = compose_block("refill")
+    assert "profiles:" not in block
+    assert "web:\n        condition: service_healthy" in block
+    assert "LLM_DAILY_BUDGET_USD: ${LLM_DAILY_BUDGET_USD:-}" in block
+    assert "healthcheck:" in compose_block("web")

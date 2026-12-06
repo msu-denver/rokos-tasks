@@ -6,11 +6,15 @@ Author(s): Tyler Black, Steph Rivera
 
 from collections.abc import Sequence
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from src.data.models.campaign import Campaign, Stage
+from src.data.models.game_run import GameRun
 from src.data.repositories.base_repository import BaseRepository
+
+# Campaigns the US11 pipeline wrote, as opposed to hand-written "seed".
+GENERATED_SOURCE = "generated"
 
 
 class CampaignRepository(BaseRepository[Campaign]):
@@ -128,3 +132,47 @@ class CampaignRepository(BaseRepository[Campaign]):
             .distinct()
         )
         return set(self._session.scalars(query))
+
+    def count_in_stock(self, difficulty: str) -> int:
+        """Count the tier's generated campaigns every player still has.
+
+        Campaigns are shared, so stock is per player: the validated
+        generated campaigns minus the most of them any one player has
+        started. With nobody playing yet, it's all of them.
+
+        Args:
+            difficulty: Lowercase difficulty name.
+
+        Returns:
+            How many campaigns the busiest player hasn't started.
+        """
+        in_tier = (
+            Campaign.difficulty == difficulty,
+            Campaign.status == "validated",
+            Campaign.source == GENERATED_SOURCE,
+        )
+        total = (
+            select(func.count(Campaign.id)).where(*in_tier).scalar_subquery()
+        )
+        per_player = (
+            select(func.count(func.distinct(GameRun.campaign_id)).label("n"))
+            .join(Campaign, Campaign.id == GameRun.campaign_id)
+            .where(*in_tier)
+            .group_by(GameRun.user_id)
+            .subquery()
+        )
+        most_played = select(
+            func.coalesce(func.max(per_player.c.n), 0)
+        ).scalar_subquery()
+        # One statement, so both counts come from the same snapshot.
+        return self._session.execute(select(total - most_played)).scalar_one()
+
+    def recent_slugs(self, difficulty: str, limit: int) -> list[str]:
+        """Return up to limit slugs in the tier, newest first."""
+        stmt = (
+            select(Campaign.slug)
+            .where(Campaign.difficulty == difficulty)
+            .order_by(Campaign.created_at.desc(), Campaign.id.desc())
+            .limit(limit)
+        )
+        return list(self._session.scalars(stmt))

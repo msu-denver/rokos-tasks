@@ -9,11 +9,12 @@ Author(s): Tyler Black, Richard Hall, Steph Rivera
 import copy
 import json
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 
 from src.business.campaigns.check_runner import (
+    CheckPlayer,
     CheckRunError,
     TrustedSeedPlayer,
 )
@@ -72,6 +73,93 @@ def test_player_is_required(campaign: dict) -> None:
     """No default player: untrusted content can't run on the host."""
     with pytest.raises(TypeError, match="player"):
         CampaignValidator.validate(campaign)  # type: ignore[call-arg]
+
+
+class TestStageProblems:
+    """Check individual stages with and without an independent solver."""
+
+    @pytest.fixture
+    def player(self, campaign: dict) -> Mock:
+        """Pass only the stage reference and its independent solver."""
+        stage = campaign["stages"][0]
+        player = Mock(spec=CheckPlayer)
+        player.screens.return_value = ["screen"]
+
+        def grade(code: str, check_script: str) -> dict:
+            if code in (stage["reference_program"], "solver"):
+                return {"verdict": "pass", "inputs": []}
+            return {"verdict": "fail", "reason": "rule", "rule": "wrong"}
+
+        player.grade.side_effect = grade
+        return player
+
+    def test_solver_passes(self, campaign: dict, player: Mock) -> None:
+        """Grade the solver against the same script as the reference."""
+        stage = campaign["stages"][0]
+        assert (
+            CampaignValidator.stage_problems(
+                stage, None, player=player, solver_program="solver"
+            )
+            == []
+        )
+        player.grade.assert_called_with("solver", stage["check_script"])
+
+    def test_solver_fails(self, campaign: dict, player: Mock) -> None:
+        """Report the rule that the solver broke, even for empty source."""
+        stage = campaign["stages"][0]
+        assert CampaignValidator.stage_problems(
+            stage, None, player=player, solver_program=""
+        ) == [
+            "the independent solver's program failed its check script "
+            "(rule: wrong)."
+        ]
+        player.grade.assert_called_with("", stage["check_script"])
+
+    def test_solver_cannot_be_played(
+        self, campaign: dict, player: Mock
+    ) -> None:
+        """Use the error text if playing the solver raises CheckRunError."""
+        grade = player.grade.side_effect
+
+        def broken_solver(code: str, check_script: str) -> dict:
+            if code == "solver":
+                raise CheckRunError("check script broke on solver")
+            return grade(code, check_script)
+
+        player.grade.side_effect = broken_solver
+        assert CampaignValidator.stage_problems(
+            campaign["stages"][0], None, player=player, solver_program="solver"
+        ) == ["check script broke on solver"]
+
+    def test_without_solver(self, campaign: dict, player: Mock) -> None:
+        """Keep the existing stage checks when the caller omits a solver."""
+        stage = campaign["stages"][0]
+        assert (
+            CampaignValidator.stage_problems(stage, None, player=player) == []
+        )
+        for call in player.grade.call_args_list:
+            assert call.args[0] != "solver"
+
+    def test_check_rules_precede_play(
+        self, campaign: dict, player: Mock
+    ) -> None:
+        """Report an invalid check script before sending any programs."""
+        stage = {**campaign["stages"][0], "check_script": "print('hello')"}
+        assert CampaignValidator.stage_problems(
+            stage, None, player=player, solver_program="solver"
+        ) == ["check_script must define check(game)."]
+        player.grade.assert_not_called()
+
+    def test_solver_waits_for_stage_quality_checks(
+        self, campaign: dict, player: Mock
+    ) -> None:
+        """Omit the solver check when a stage already has a problem."""
+        stage = {**campaign["stages"][0], "broken_program": "solver"}
+        assert CampaignValidator.stage_problems(
+            stage, None, player=player, solver_program="different solver"
+        ) == ["broken_program passes the check script."]
+        for call in player.grade.call_args_list:
+            assert call.args[0] != "different solver"
 
 
 class TestSchemaAndTiers:
