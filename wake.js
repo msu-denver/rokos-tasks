@@ -14,11 +14,10 @@ Author(s): Tyler Black
   const config = window.ROKOS_WAKE;
   const CELLS = 24;
   const POLL_MS = 2000;
-  // A stalled request must not freeze the page or its give-up clock.
-  const REQUEST_TIMEOUT_MS = 8000;
-  const REDUCED_MOTION = window.matchMedia(
-    "(prefers-reduced-motion: reduce)",
-  ).matches;
+  // A stalled request must not freeze the page or its give-up clock. The
+  // Function can take about 13 s at worst (an Azure read, then a probe).
+  const REQUEST_TIMEOUT_MS = 20000;
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   // A VM caught going to sleep must finish (up to ~12 min) before it can
   // start again, so the page waits that long before giving up.
   const GIVE_UP_MS = 15 * 60 * 1000;
@@ -100,13 +99,15 @@ Author(s): Tyler Black
       giveUp();
       return;
     }
+    const abort = new AbortController();
+    const timer = window.setTimeout(() => abort.abort(), REQUEST_TIMEOUT_MS);
     try {
       // A plain-text POST is a "simple" request: no CORS preflight.
       const reply = await fetch(config.wakeUrl, {
         method: "POST",
         body: "",
         cache: "no-store",
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        signal: abort.signal,
       });
       const state = await reply.json();
       if (state.app) {
@@ -120,14 +121,18 @@ Author(s): Tyler Black
     } catch {
       // The Function may be cold or briefly unreachable: keep asking.
       render();
+    } finally {
+      window.clearTimeout(timer);
     }
     pollTimer = window.setTimeout(poll, POLL_MS);
   }
 
   // With reduced motion the bar moves only when a poll returns.
   function tick() {
-    if (!REDUCED_MOTION && !ready && failed.hidden) {
-      render();
+    if (!ready && failed.hidden) {
+      if (!reducedMotion.matches) {
+        render();
+      }
       window.requestAnimationFrame(tick);
     }
   }
