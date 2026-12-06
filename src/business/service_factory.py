@@ -3,7 +3,7 @@ File: service_factory.py
 Description: Factory functions for constructing business-layer services
     wired with database repositories, including the US11 generation
     pipeline, budget ledger, and pool refill job.
-Author(s): Tyler Black, Richard Hall
+Author(s): Tyler Black, Richard Hall, Steph Rivera
 """
 
 from datetime import UTC, datetime
@@ -15,6 +15,10 @@ from src.business.campaign_selector import CampaignSelector
 from src.business.campaigns.check_runner import CheckPlayer
 from src.business.campaigns.runner_player import RunnerCheckPlayer
 from src.business.campaigns.seed_loader import SeedLoader
+from src.business.dialogue_service import (
+    DialogueService,
+    load_default_dialogue,
+)
 from src.business.game_service import GameService
 from src.business.grading_service import GradingService
 from src.business.leaderboard_service import LeaderboardService
@@ -154,3 +158,8 @@ def build_leaderboard_service() -> LeaderboardService:
         LeaderboardService configured with RunRepository.
     """
     return LeaderboardService(RunRepository(db.session))
+
+
+def build_dialogue_service() -> DialogueService:
+    """Return the shared service with dialogue loaded once per process."""
+    return load_default_dialogue()

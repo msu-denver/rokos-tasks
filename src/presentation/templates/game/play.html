@@ -23,6 +23,7 @@ Author(s): Tyler Black, Richard Hall, Steph Rivera
     <div class="game-hud">
       <span class="game-timer" data-testid="game-timer" role="timer"
             data-deadline="{{ stage.deadline.isoformat() }}"
+            data-difficulty="{{ stage.difficulty.value }}"
             data-stage-seconds="{{ stage.difficulty.minutes_per_stage * 60 }}">00:00</span>
       <span class="game-lives" data-testid="game-lives" role="img"
             aria-label="{{ stage.lives }} of {{ stage.difficulty.starting_lives }} lives">
@@ -50,7 +51,7 @@ Author(s): Tyler Black, Richard Hall, Steph Rivera
     <div class="game-layout">
       <section class="floating-panel game-overlord-panel" aria-label="Overlord">
         <div class="overlord-stage">
-          {# Static placeholder; avatar states arrive with US10 and US12. #}
+          {# Avatar animation is handled separately in US12. #}
           <svg class="overlord" viewBox="0 0 200 220" aria-hidden="true" focusable="false">
             <defs>
               <linearGradient id="overlord-metal" x1="0" y1="0" x2="0" y2="1">
@@ -72,7 +73,15 @@ Author(s): Tyler Black, Richard Hall, Steph Rivera
             </g>
             <path class="overlord-seam" d="M84 118h32M88 126h24M92 134h16"/>
           </svg>
-          <ol class="overlord-dialog" data-testid="game-dialog" role="log" aria-label="Overlord dialog"></ol>
+          <ol class="overlord-dialog"
+              data-testid="game-dialog"
+              role="log"
+              aria-label="Overlord dialog"
+              tabindex="0">
+            {% for line in overlord_lines %}
+              <li data-testid="game-dialog-line">{{ line }}</li>
+            {% endfor %}
+          </ol>
         </div>
         <div class="game-feed" data-testid="game-feed" role="log" aria-label="Overlord feed" tabindex="0">
           <p data-testid="game-prompt">{{ stage.prompt }}</p>
@@ -132,12 +141,7 @@ Author(s): Tyler Black, Richard Hall, Steph Rivera
                         data-testid="game-run-send" disabled>Enter</button>
               </form>
             </section>
-            <section class="game-verdict" data-testid="game-verdict" aria-label="Verdict" hidden>
-              <h2 class="game-verdict-heading" data-testid="game-verdict-heading"></h2>
-              <p class="game-verdict-reason" data-testid="game-verdict-reason"></p>
-              <pre class="game-verdict-code" data-testid="game-verdict-traceback" hidden></pre>
-              <pre class="game-verdict-code" data-testid="game-verdict-frame" hidden></pre>
-            </section>
+            {% include "game/verdict.html" %}
           </div>
         </div>
       </section>
@@ -149,6 +153,9 @@ Author(s): Tyler Black, Richard Hall, Steph Rivera
         'keys_turns_per_second': keys_turns_per_second,
         'checkpoint': stage.checkpoint_code
       }|tojson }}
+    </script>
+    <script id="escalation-data" type="application/json">
+      {{ escalation_lines|tojson }}
     </script>
     <script type="module" src="{{ url_for('static', filename='js/game.js') }}"></script>
   {% elif result %}

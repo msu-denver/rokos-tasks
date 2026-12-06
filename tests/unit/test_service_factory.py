@@ -1,7 +1,7 @@
 """
 File: test_service_factory.py
 Description: Unit tests for business-layer service factory functions.
-Author(s): Tyler Black, Richard Hall
+Author(s): Tyler Black, Richard Hall, Steph Rivera
 """
 
 from unittest.mock import MagicMock
@@ -9,9 +9,11 @@ from unittest.mock import MagicMock
 import pytest
 
 from src.business.auth_service import AuthService
+from src.business.dialogue_service import DialogueService
 from src.business.leaderboard_service import LeaderboardService
 from src.business.service_factory import (
     build_auth_service,
+    build_dialogue_service,
     build_leaderboard_service,
 )
 from src.data.database import Database
@@ -49,3 +51,12 @@ def test_build_leaderboard_service_wires_run_repository(
     assert isinstance(service, LeaderboardService)
     assert isinstance(service._runs, RunRepository)
     assert service._runs._session is fake_session
+
+
+def test_build_dialogue_service_reuses_instance() -> None:
+    """Verify dialogue content is cached across factory calls."""
+    first = build_dialogue_service()
+    second = build_dialogue_service()
+
+    assert isinstance(first, DialogueService)
+    assert first is second

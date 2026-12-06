@@ -450,6 +450,8 @@ def test_submit_pass_advances_using_arrival_time(
         deadline=APPLIED + EASY_STAGE,
     )
     assert result.checkpoint_code == CODE
+    assert result.difficulty == Difficulty.EASY
+    assert result.verdict == PASS
     assert result.to_dict() == {
         "verdict": PASS.to_dict(),
         "run": {

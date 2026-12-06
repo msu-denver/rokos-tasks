@@ -10,7 +10,10 @@ from datetime import datetime, timedelta
 
 from src.business.campaign_selector import CampaignSelector
 from src.business.difficulty import Difficulty
+from src.business.feedback_policy import FeedbackPolicy
 from src.business.grading_service import (
+    FAIL,
+    STAGE_TIMEOUT_REASON,
     GradingService,
     RunFinishedError,
     Verdict,
@@ -27,9 +30,9 @@ AUTO_SUBMIT_GRACE = timedelta(seconds=5)
 # A submit that arrives too late fails without running the program.
 STAGE_TIMEOUT = Verdict(
     passed=False,
-    heading="Time's up.",
+    heading=FAIL,
     kind="stage_timeout",
-    reason="The stage's time ran out before you submitted.",
+    reason=STAGE_TIMEOUT_REASON,
     turn=0,
     inputs=(),
     last_screen=None,
@@ -90,13 +93,15 @@ class SubmitResult:
     run: RunState
     next_stage: StageView | None
     checkpoint_code: str | None
+    difficulty: Difficulty
     deadline: datetime | None = None
 
     def to_dict(self) -> dict:
         """Return the response payload for a counted submission."""
         stage = self.next_stage
+        policy = FeedbackPolicy.for_tier(self.difficulty)
         return {
-            "verdict": self.verdict.to_dict(),
+            "verdict": policy.serialize(self.verdict),
             "run": asdict(self.run),
             "stage": {
                 "number": stage.number,
@@ -420,7 +425,12 @@ class GameService:
             self.stage_deadline(run) if run.status == "in_progress" else None
         )
         return SubmitResult(
-            verdict, state, next_stage, checkpoint_code, deadline
+            verdict=verdict,
+            run=state,
+            next_stage=next_stage,
+            checkpoint_code=checkpoint_code,
+            difficulty=difficulty,
+            deadline=deadline,
         )
 
     def _apply_pass(

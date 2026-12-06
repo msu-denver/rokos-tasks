@@ -4,18 +4,24 @@ Description: Integration tests for POST /game/submit (US6, US7): the
     Flask route, GameService, GradingService, RunnerClient, and the
     runner's HTTP API with the real check scripts, end to end. Covers
     verdicts, errors, access rules, and how each verdict changes the run.
-Author(s): Richard Hall, Tyler Black
+Author(s): Richard Hall, Tyler Black, Steph Rivera
 """
 
 import json
+import re
+from datetime import UTC, datetime, timedelta
+from html import unescape
 from pathlib import Path
 
 import pytest
+import yaml
 from flask import Flask, Response
 from flask.testing import FlaskClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from src.business.dialogue_service import DEFAULT_DIALOGUE_PATH
+from src.business.difficulty import Difficulty
 from src.business.game_service import GameService, StaleSubmitError
 from src.business.grading_service import MAX_CODE_BYTES
 from src.data.models import Checkpoint, Submission
@@ -75,7 +81,9 @@ def test_reference_passes(
     assert response.status_code == 200
     body = response.get_json()
     verdict = body["verdict"]
-    assert (verdict["passed"], verdict["heading"]) == (True, "PASS")
+    assert verdict["passed"] is True
+    assert verdict["heading"] in DIALOGUE["pass"]
+    assert verdict["heading"] == body["overlord_line"]
     assert verdict["reason"] is None
     assert body["stage"] == {
         "number": 2,
@@ -98,7 +106,7 @@ def test_broken_rule_is_named(player: FlaskClient, seeded_pong: int):
     verdict = submit(
         player, start_run(player, "medium"), TWO_BALLS
     ).get_json()["verdict"]
-    assert verdict["heading"] == "FAIL"
+    assert verdict["heading"] == "Human hallucination detected"
     assert verdict["reason"] == "The board must show exactly one ball (O)."
     assert verdict["last_screen"].count("O") == 2
 
@@ -110,7 +118,7 @@ def test_crash_shows_the_traceback(player: FlaskClient, seeded_pong: int):
     verdict = submit(player, start_run(player, "medium"), code).get_json()[
         "verdict"
     ]
-    assert verdict["reason"] == "Crashed."
+    assert verdict["reason"] == "Your program crashed."
     assert 'File "main.py", line 2' in verdict["traceback"]
     assert "/sandbox" not in verdict["traceback"]
     assert "ValueError: no ball" in verdict["traceback"]
@@ -427,3 +435,358 @@ def test_play_page_has_submit_and_verdict(
     assert 'data-submit-url="/game/submit"' in html
     assert "check_script" not in html
     assert "def check" not in html
+
+
+DIALOGUE = yaml.safe_load(DEFAULT_DIALOGUE_PATH.read_text(encoding="utf-8"))
+
+
+def _dialogue_lines(html: str) -> list[str]:
+    """Extract the rendered Overlord dialogue from the response."""
+    return [
+        unescape(line)
+        for line in re.findall(
+            r'data-testid="game-dialog-line">([^<]*)</li>',
+            html,
+        )
+    ]
+
+
+def test_stage_start_dialogue_survives_reload(
+    player: FlaskClient, seeded_beginner: int
+) -> None:
+    """US10 AC1: opening dialogue remains stable on page reload."""
+    run_id = start_run(player, "beginner")
+    url = f"/play/{run_id}"
+
+    first = player.get(url)
+    assert first.status_code == 200
+
+    lines = _dialogue_lines(first.get_data(as_text=True))
+
+    assert len(lines) == 1
+    assert lines[0] in DIALOGUE["stage_start"]
+
+    reloaded = player.get(url)
+
+    assert reloaded.status_code == 200
+    assert _dialogue_lines(reloaded.get_data(as_text=True)) == lines
+
+
+@requires_host_play
+def test_failed_submissions_do_not_repeat_dialogue(
+    player: FlaskClient, seeded_pong: int
+) -> None:
+    """US10 AC1: consecutive rule failures use different lines."""
+    run_id = start_run(player, "medium")
+
+    first = submit(player, run_id, TWO_BALLS)
+    assert first.status_code == 200
+
+    second = submit(player, run_id, TWO_BALLS)
+    assert second.status_code == 200
+
+    first_body = first.get_json()
+    second_body = second.get_json()
+
+    assert first_body["verdict"]["passed"] is False
+    assert second_body["verdict"]["passed"] is False
+
+    first_line = first_body["overlord_line"]
+    second_line = second_body["overlord_line"]
+
+    assert first_line in DIALOGUE["fail_rule"]
+    assert second_line in DIALOGUE["fail_rule"]
+    assert first_line != second_line
+
+    assert first_body["run"]["lives"] == 2
+    assert second_body["run"]["lives"] == 1
+
+
+@requires_host_play
+def test_pass_returns_reaction_and_next_stage_dialogue(
+    player: FlaskClient, seeded_pong: int
+) -> None:
+    """US10 AC1: a pass returns both event and next-stage lines."""
+    run_id = start_run(player, "medium")
+    url = f"/play/{run_id}"
+
+    initial = _dialogue_lines(player.get(url).get_data(as_text=True))[0]
+
+    response = submit(player, run_id, STAGE_1)
+    assert response.status_code == 200
+
+    body = response.get_json()
+
+    assert body["verdict"]["passed"] is True
+    assert body["overlord_line"] in DIALOGUE["pass"]
+    assert body["stage_start_line"] in DIALOGUE["stage_start"]
+    assert body["stage_start_line"] != initial
+    assert body["stage"]["number"] == 2
+
+    reloaded = player.get(url)
+
+    assert _dialogue_lines(reloaded.get_data(as_text=True)) == [
+        body["stage_start_line"]
+    ]
+
+
+@requires_host_play
+@pytest.mark.parametrize(
+    ("code", "kind", "event"),
+    [
+        ("raise ValueError('failure')", "crashed", "fail_crash"),
+        ("while True:\n    pass\n", "turn_timeout", "fail_timeout"),
+    ],
+)
+def test_failure_kind_selects_matching_dialogue(
+    player: FlaskClient,
+    seeded_pong: int,
+    code: str,
+    kind: str,
+    event: str,
+) -> None:
+    """US10 AC1: crashes and timeouts select matching reactions."""
+    run_id = start_run(player, "medium")
+
+    response = submit(player, run_id, code)
+    assert response.status_code == 200
+
+    body = response.get_json()
+
+    assert body["verdict"]["passed"] is False
+    assert body["verdict"]["kind"] == kind
+    assert body["overlord_line"] in DIALOGUE[event]
+
+
+@requires_host_play
+def test_victory_dialogue_survives_result_reload(
+    player: FlaskClient, seeded_beginner: int
+) -> None:
+    """US10 AC1: the result page preserves pass and victory lines."""
+    run_id = start_run(player, "beginner")
+    previous = None
+
+    for number, stage in enumerate(TRAFFIC["stages"], start=1):
+        response = submit(player, run_id, stage["reference_program"], number)
+        assert response.status_code == 200
+
+        body = response.get_json()
+        assert body["verdict"]["passed"] is True
+        assert body["overlord_line"] in DIALOGUE["pass"]
+        assert body["overlord_line"] != previous
+
+        previous = body["overlord_line"]
+
+    assert body["run"]["status"] == "won"
+
+    url = f"/play/{run_id}"
+    lines = _dialogue_lines(player.get(url).get_data(as_text=True))
+
+    assert len(lines) == 2
+    assert lines[0] == body["overlord_line"]
+    assert lines[1] in DIALOGUE["victory"]
+
+    assert _dialogue_lines(player.get(url).get_data(as_text=True)) == lines
+
+
+@requires_host_play
+def test_defeat_dialogue_survives_result_reload(
+    player: FlaskClient, seeded_pong: int
+) -> None:
+    """US10 AC1: the result page preserves failure and defeat lines."""
+    run_id = start_run(player, "medium")
+    previous = None
+
+    for lives in (2, 1, 0):
+        response = submit(player, run_id, TWO_BALLS)
+        assert response.status_code == 200
+
+        body = response.get_json()
+
+        assert body["run"]["lives"] == lives
+        assert body["overlord_line"] in DIALOGUE["fail_rule"]
+        assert body["overlord_line"] != previous
+
+        previous = body["overlord_line"]
+
+    assert body["run"]["status"] == "lost"
+
+    url = f"/play/{run_id}"
+    lines = _dialogue_lines(player.get(url).get_data(as_text=True))
+
+    assert len(lines) == 2
+    assert lines[0] == body["overlord_line"]
+    assert lines[1] in DIALOGUE["defeat"]
+
+    assert _dialogue_lines(player.get(url).get_data(as_text=True)) == lines
+
+
+@pytest.mark.parametrize("lives", [1, 2])
+def test_overdue_stage_selects_timeout_dialogue(
+    player: FlaskClient,
+    seeded_beginner: int,
+    db_session: Session,
+    lives: int,
+) -> None:
+    """US10 AC1: an expired stage adds a timeout reaction."""
+    run_id = start_run(player, "beginner")
+    run = db_session.get_one(GameRun, run_id)
+
+    run.lives = lives
+    run.stage_started_at = datetime.now(UTC) - timedelta(minutes=10)
+    db_session.commit()
+
+    response = player.get(f"/play/{run_id}")
+    assert response.status_code == 200
+
+    lines = _dialogue_lines(response.get_data(as_text=True))
+
+    assert len(lines) == 2
+
+    if lives == 1:
+        assert lines[0] in DIALOGUE["fail_timeout"]
+        assert lines[1] in DIALOGUE["defeat"]
+    else:
+        assert lines[0] in DIALOGUE["stage_start"]
+        assert lines[1] in DIALOGUE["fail_timeout"]
+
+    db_session.refresh(run)
+    assert run.lives == lives - 1
+
+
+@requires_host_play
+def test_old_result_preserves_active_dialogue_history(
+    player: FlaskClient, seeded_beginner: int
+) -> None:
+    """US10 AC1: visiting an old result preserves active dialogue."""
+    old_run = start_run(player, "beginner")
+
+    for number, stage in enumerate(TRAFFIC["stages"], start=1):
+        response = submit(player, old_run, stage["reference_program"], number)
+        assert response.status_code == 200
+
+    assert response.get_json()["run"]["status"] == "won"
+
+    active_run = start_run(player, "beginner")
+    active_url = f"/play/{active_run}"
+
+    initial = _dialogue_lines(player.get(active_url).get_data(as_text=True))
+
+    broken = TRAFFIC["stages"][0]["broken_program"]
+    first = submit(player, active_run, broken)
+    assert first.status_code == 200
+    previous = first.get_json()["overlord_line"]
+
+    with player.session_transaction() as state:
+        saved = state["overlord_dialogue"]
+
+    old_result = player.get(f"/play/{old_run}")
+    assert old_result.status_code == 200
+    assert 'data-testid="game-result"' in old_result.get_data(as_text=True)
+
+    with player.session_transaction() as state:
+        assert state["overlord_dialogue"] == saved
+
+    assert (
+        _dialogue_lines(player.get(active_url).get_data(as_text=True))
+        == initial
+    )
+
+    second = submit(player, active_run, broken)
+    assert second.status_code == 200
+    assert second.get_json()["overlord_line"] != previous
+
+
+@pytest.mark.parametrize("difficulty", list(Difficulty))
+@pytest.mark.parametrize("kind", ["rule", "crashed", None])
+def test_submit_feedback_is_filtered_by_tier(
+    player: FlaskClient,
+    seeded_pong: int,
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    difficulty: Difficulty,
+    kind: str | None,
+) -> None:
+    """US10 AC2/AC4: HTTP responses contain only permitted feedback."""
+    run_id = start_run(player, "medium")
+    run = db_session.get_one(GameRun, run_id)
+    run.difficulty = difficulty.value
+    run.lives = difficulty.starting_lives
+    db_session.commit()
+
+    reply = {
+        "verdict": "pass" if kind is None else "fail",
+        "reason": kind,
+        "rule": "The board must show exactly one ball (O).",
+        "turn": 3,
+        "inputs": ["private-input-123"],
+        "last_screen": "private-screen-456",
+        "traceback": "Example traceback",
+    }
+
+    def grade(self: object, code: str, check_script: str) -> dict:
+        """Return deterministic grading details for policy testing."""
+        return reply
+
+    monkeypatch.setattr(
+        "src.business.runner_client.RunnerClient.grade",
+        grade,
+    )
+
+    response = player.post(
+        "/game/submit",
+        json={
+            "run_id": run_id,
+            "stage": 1,
+            "code": STAGE_1,
+            "difficulty": "beginner",
+        },
+    )
+
+    assert response.status_code == 200
+
+    body = response.get_json()
+    verdict = body["verdict"]
+
+    base_fields = {"passed", "heading", "kind", "reason"}
+    detail_fields = {
+        "turn",
+        "inputs",
+        "last_screen",
+        "traceback",
+    }
+
+    assert verdict["kind"] == kind
+    assert verdict["passed"] is (kind is None)
+    if kind is None:
+        assert verdict["heading"] in DIALOGUE["pass"]
+        assert verdict["heading"] == body["overlord_line"]
+    else:
+        assert verdict["heading"] == "Human hallucination detected"
+
+    if difficulty.value in ("beginner", "easy", "medium"):
+        assert set(verdict) == base_fields | detail_fields
+        assert verdict["turn"] == 3
+        assert verdict["inputs"] == ["private-input-123"]
+        assert verdict["last_screen"] == "private-screen-456"
+        assert verdict["traceback"] == "Example traceback"
+    elif kind is None:
+        assert set(verdict) == base_fields
+    elif kind == "crashed":
+        assert set(verdict) == base_fields | {"traceback"}
+        assert verdict["traceback"] == "Example traceback"
+    else:
+        assert set(verdict) == base_fields
+
+    if difficulty.value in ("hard", "expert", "impossible"):
+        raw = response.get_data(as_text=True)
+        assert "private-input-123" not in raw
+        assert "private-screen-456" not in raw
+
+    submission = db_session.scalars(
+        select(Submission).where(Submission.run_id == run_id)
+    ).one()
+
+    assert submission.passed is (kind is None)
+    assert submission.failure_kind == kind
+    assert submission.failed_turn == (None if kind is None else 3)

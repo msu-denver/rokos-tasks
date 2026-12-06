@@ -2,7 +2,7 @@
 File: tokens.css
 Description: CSS custom properties defining colors, typography, spacing,
     and dimensions for the design system.
-Author(s): Tyler Black
+Author(s): Tyler Black, Steph Rivera
 */
 
 :root {
@@ -39,6 +39,7 @@ Author(s): Tyler Black
   --magenta-hot: #ffd3dd;
   --glow-cyan: rgba(32, 230, 255, 0.45);
   --glow-magenta: rgba(255, 45, 90, 0.5);
+  --glow-red: color-mix(in srgb, var(--red) 50%, transparent);
   --anaglyph-cyan: rgba(32, 230, 255, 0.55);
   --anaglyph-red: rgba(255, 45, 90, 0.6);
   --sheen: rgba(255, 255, 255, 0.035);
@@ -90,6 +91,8 @@ Author(s): Tyler Black
   --press-duration: 120ms;
   --visor-period: 2.4s;
   --impossible-period: 2.2s;
+  --critical-pulse-period: 1.6s;
+  --critical-glitch-duration: 240ms;
 
   /* Shadow offsets */
   --shadow-offset-window: 8px;

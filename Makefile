@@ -2,14 +2,14 @@
 # Description: One command per task, used the same way by humans, AI
 #     agents, and CI. Targets that need Docker, the database, or campaigns
 #     are added when those pieces exist (see docs/roadmap.md §5.3).
-# Author(s): Tyler Black, Richard Hall
+# Author(s): Tyler Black, Richard Hall, Steph Rivera
 
 PYTHON ?= python3
 LINT_PATHS = src tests scripts
 
 .PHONY: setup lint fmt test coverage check dev up down db runner migrate seed validate-campaigns \
-	generate-campaigns generate-local stock-local generate-campaigns-and-play \
-	llm-smoke llm-spend refill
+	validate-dialogue generate-campaigns generate-local stock-local \
+	generate-campaigns-and-play llm-smoke llm-spend refill
 
 ## Install pinned dependencies.
 setup:
@@ -129,8 +129,12 @@ llm-spend:
 refill:
 	LLM_MODE=live docker compose up --build refill
 
-## What CI runs: lint, campaign validation, and coverage.
-check: lint validate-campaigns coverage
+## Validate Overlord dialogue content.
+validate-dialogue:
+	$(PYTHON) -m scripts.validate_dialogue
+
+## What CI runs: lint, content validation, and coverage.
+check: lint validate-dialogue validate-campaigns coverage
 
 ## Flask with auto-reload on http://localhost:8001. It runs in Compose
 ## (the web-dev service), so it starts db and runner first and can reach
