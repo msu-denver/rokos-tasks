@@ -10,7 +10,7 @@ import re
 from pathlib import Path
 
 import pytest
-from flask import Flask
+from flask import Flask, request, session
 from flask.cli import ScriptInfo
 from flask.testing import FlaskClient
 
@@ -105,3 +105,57 @@ def test_health_reports_ok(client: FlaskClient):
 
     assert response.status_code == 200
     assert response.get_json() == {"status": "ok"}
+
+
+@pytest.mark.parametrize(
+    "flags", [("0", "0"), ("1", "1"), ("1", "0"), ("0", "1"), (None, None)]
+)
+def test_proxy_and_secure_cookie_flags(
+    monkeypatch: pytest.MonkeyPatch, flags: tuple[str | None, str | None]
+) -> None:
+    """Use one forwarded hop and secure cookies only when enabled."""
+    for name, value in zip(
+        ("TRUST_PROXY_HEADERS", "SESSION_COOKIE_SECURE"), flags, strict=True
+    ):
+        if value is None:
+            monkeypatch.delenv(name, raising=False)
+        else:
+            monkeypatch.setenv(name, value)
+
+    app = create_app({"TESTING": True})
+
+    @app.get("/proxy-test")
+    def proxy_test() -> dict[str, str | None]:
+        """Report the request values seen by Flask and set a session."""
+        session["test"] = True
+        return {
+            "host": request.host,
+            "scheme": request.scheme,
+            "address": request.remote_addr,
+        }
+
+    response = app.test_client().get(
+        "/proxy-test",
+        headers={
+            "X-Forwarded-For": "192.0.2.1, 192.0.2.2",
+            "X-Forwarded-Proto": "http, https",
+            "X-Forwarded-Host": "untrusted.invalid, example.invalid",
+            "X-Forwarded-Port": "8443",
+            "X-Forwarded-Prefix": "/untrusted",
+        },
+    )
+    if flags[0] == "1":
+        assert response.json == {
+            "host": "example.invalid",
+            "scheme": "https",
+            "address": "192.0.2.2",
+        }
+    else:
+        assert response.json == {
+            "host": "localhost",
+            "scheme": "http",
+            "address": "127.0.0.1",
+        }
+    secure = flags[1] == "1"
+    assert ("; Secure" in response.headers["Set-Cookie"]) is secure
+    assert app.config.get("REMEMBER_COOKIE_SECURE", False) is secure

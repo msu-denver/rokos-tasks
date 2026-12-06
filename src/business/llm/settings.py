@@ -16,6 +16,7 @@ from src.business.config_files import ConfigError, load_toml, require
 from src.business.difficulty import Difficulty
 from src.business.llm.budget import ModelPrice
 
+MAX_BUDGET_USD = 1000.00
 LLM_CONFIG = "llm.toml"
 GENERATION_CONFIG = "generation.toml"
 INPUT_STYLES = ("none", "lines", "keys")
@@ -59,6 +60,7 @@ class LlmSettings:
 
     total_budget_usd: float
     daily_budget_usd: float
+    ceiling_usd: float
     live_timeout_seconds: float
     roles: dict[str, RoleSettings]
     prices: dict[str, ModelPrice]
@@ -285,6 +287,24 @@ def _command(table: dict[str, Any], backend: str | None) -> CommandSettings:
     )
 
 
+def _budget_caps(budget: dict[str, Any]) -> tuple[float, float, float]:
+    """Return the total cap, daily cap, and ceiling from config and env."""
+    where = f"{LLM_CONFIG} [budget]"
+    caps = {
+        name: _money(require(budget, name, float, where), f"{where} {name}")
+        for name in ("total_usd", "daily_usd")
+    }
+    for name, amount in caps.items():
+        if amount > MAX_BUDGET_USD:
+            raise ConfigError(f"{where} {name} must be at most 1000.00")
+    ceiling = _env_float("LLM_BUDGET_CEILING_USD", caps["total_usd"])
+    if ceiling > MAX_BUDGET_USD:
+        raise ConfigError("LLM_BUDGET_CEILING_USD must be at most 1000.00")
+    total = _env_float("LLM_TOTAL_BUDGET_USD", caps["total_usd"])
+    daily = _env_float("LLM_DAILY_BUDGET_USD", caps["daily_usd"])
+    return min(total, ceiling), min(daily, ceiling), ceiling
+
+
 def load_llm_settings(backend: str | None = None) -> LlmSettings:
     """Read config/llm.toml, applying the budget overrides.
 
@@ -299,24 +319,11 @@ def load_llm_settings(backend: str | None = None) -> LlmSettings:
         ConfigError: If a value is missing or has the wrong type.
     """
     data = load_toml(LLM_CONFIG)
-    budget = data.get("budget", {})
-    where = f"{LLM_CONFIG} [budget]"
-    command = data.get("command", {})
+    total, daily, ceiling = _budget_caps(data.get("budget", {}))
     return LlmSettings(
-        total_budget_usd=_env_float(
-            "LLM_TOTAL_BUDGET_USD",
-            _money(
-                require(budget, "total_usd", float, where),
-                f"{where} total_usd",
-            ),
-        ),
-        daily_budget_usd=_env_float(
-            "LLM_DAILY_BUDGET_USD",
-            _money(
-                require(budget, "daily_usd", float, where),
-                f"{where} daily_usd",
-            ),
-        ),
+        total_budget_usd=total,
+        daily_budget_usd=daily,
+        ceiling_usd=ceiling,
         live_timeout_seconds=require(
             data.get("live", {}), "timeout_seconds", float, LLM_CONFIG
         ),
@@ -328,7 +335,7 @@ def load_llm_settings(backend: str | None = None) -> LlmSettings:
             name: _price(name, table)
             for name, table in data.get("prices", {}).items()
         },
-        command_settings=_command(command, backend),
+        command_settings=_command(data.get("command", {}), backend),
     )
 
 
