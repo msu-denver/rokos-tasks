@@ -176,6 +176,10 @@ The live `make` targets set `LLM_MODE` to `live` themselves.
 **Rules:**
 - **Never put the key in `.env` or any other file.** Agents run in this repo,
   and the policy depends on them never seeing it.
+- **Remove any old Azure variables from your `.env`.** Docker Compose reads
+  `.env` on its own, so an `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_ENDPOINT`,
+  `LLM_MODE`, or `CONFIRM_LIVE` left there reaches the `refill` service
+  without you exporting anything.
 - **Close that terminal when you're done.**
 - **If the key leaks:** switch to key 2, then regenerate key 1:
 

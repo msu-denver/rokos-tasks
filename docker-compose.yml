@@ -83,8 +83,11 @@ services:
 
   # US11's background pool refill job. It starts with the stack and keeps
   # every tier stocked, but only when LLM_MODE is live (pre-production);
-  # otherwise it logs one line and exits. The Azure key comes only from
-  # the shell or deployment secrets that start it, never from a file.
+  # otherwise it logs one line and exits. Compose fills the variables
+  # below from the shell and also from the project's .env file, so keep
+  # LLM_MODE, CONFIRM_LIVE, and the Azure variables out of .env
+  # (HOW_TO_CONFIG.md section 3). Live mode still needs both LLM_MODE=live
+  # and CONFIRM_LIVE=yes.
   refill:
     build: .
     entrypoint: []
