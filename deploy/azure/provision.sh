@@ -73,21 +73,26 @@ wait_for_bootstrap() {
 
 ensure_role() {
   # Creates the role, or narrows an existing one to exactly these actions.
-  local name="$1" actions="$2" id definition
+  local name="$1" actions="$2" id scope
+  scope="/subscriptions/$SUBSCRIPTION/resourceGroups/$RG"
   id="$(az role definition list --name "$name" --query '[0].name' -o tsv \
     2>/dev/null)"
-  definition="{
-    \"Name\": \"$name\",
-    ${id:+\"Id\": \"$id\",}
-    \"Description\": \"Roko's Tasks hosting: $name\",
-    \"Actions\": $actions,
-    \"AssignableScopes\": [\"/subscriptions/$SUBSCRIPTION/resourceGroups/$RG\"]
-  }"
   if [[ -n "$id" ]]; then
-    az role definition update -o none --role-definition "$definition"
+    az role definition update -o none --role-definition "{
+      \"name\": \"$id\",
+      \"roleName\": \"$name\",
+      \"description\": \"Roko's Tasks hosting: $name\",
+      \"permissions\": [{\"actions\": $actions}],
+      \"assignableScopes\": [\"$scope\"]
+    }"
     return
   fi
-  az role definition create -o none --role-definition "$definition"
+  az role definition create -o none --role-definition "{
+    \"Name\": \"$name\",
+    \"Description\": \"Roko's Tasks hosting: $name\",
+    \"Actions\": $actions,
+    \"AssignableScopes\": [\"$scope\"]
+  }"
   # New role definitions take a moment to replicate.
   sleep 20
 }
