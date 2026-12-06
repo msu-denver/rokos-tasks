@@ -6,8 +6,10 @@ Description: The wake Function's decisions, kept free of Azure and HTTP
 Author(s): Tyler Black
 """
 
+import urllib.error
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 
 # States the loading page shows. "asleep" covers hibernated, deallocated,
 # and stopped: each means "press start".
@@ -24,6 +26,9 @@ _POWER = {
     "PowerState/deallocating": STOPPING,
     "PowerState/stopping": STOPPING,
 }
+# The game counts as ready only on a normal answer. urllib follows
+# redirects itself, so a 3xx never reaches the error branch.
+HTTP_ERROR = 400
 # Refresh a token this many seconds before it expires.
 TOKEN_MARGIN_SECONDS = 300.0
 
@@ -70,6 +75,26 @@ def decide(codes: list[str], site_answers: Callable[[], bool]) -> WakeStatus:
     if state == RUNNING:
         return WakeStatus(vm=state, app=site_answers())
     return WakeStatus(vm=state, app=False, should_start=state == ASLEEP)
+
+
+def site_answers(open_url: Callable[[], Any]) -> bool:
+    """Return True if the game's page answers with a status below 400.
+
+    Args:
+        open_url: Opens the page (``urllib.request.urlopen`` bound to the
+            request and timeout); its result is used as a context manager.
+
+    Returns:
+        True for a normal answer; False for an error status, a refused
+        connection, or a timeout.
+    """
+    try:
+        with open_url():
+            return True
+    except urllib.error.HTTPError as error:
+        return error.code < HTTP_ERROR
+    except (urllib.error.URLError, TimeoutError, OSError):
+        return False
 
 
 class TokenCache:

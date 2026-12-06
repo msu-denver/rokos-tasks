@@ -11,6 +11,7 @@ import importlib.util
 import json
 import os
 import sys
+import urllib.error
 from pathlib import Path
 from types import ModuleType
 
@@ -80,6 +81,46 @@ def test_decide_leaves_a_vm_in_transition_alone(code):
 
     assert status.should_start is False
     assert status.app is False
+
+
+class _Page:
+    """A stand-in for an open urllib response."""
+
+    def __enter__(self) -> "_Page":
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        return None
+
+
+def _raises(error: Exception):
+    def open_url():
+        raise error
+
+    return open_url
+
+
+def test_site_answers_on_a_normal_page():
+    assert wake.site_answers(lambda: _Page()) is True
+
+
+@pytest.mark.parametrize("code", [400, 403, 429, 500, 502, 503])
+def test_site_is_not_ready_on_an_error_status(code):
+    error = urllib.error.HTTPError(HOST, code, "no", {}, None)
+
+    assert wake.site_answers(_raises(error)) is False
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        urllib.error.URLError("refused"),
+        TimeoutError("slow"),
+        ConnectionResetError("reset"),
+    ],
+)
+def test_site_is_not_ready_when_unreachable(error):
+    assert wake.site_answers(_raises(error)) is False
 
 
 def test_token_cache_reuses_a_fresh_token_and_refreshes_near_expiry():

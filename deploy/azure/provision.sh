@@ -54,7 +54,6 @@ create_vm() {
     --assign-identity '[system]' \
     --custom-data "$init" -o none
   rm -f "$init"
-  wait_for_bootstrap
 }
 
 wait_for_bootstrap() {
@@ -65,7 +64,7 @@ wait_for_bootstrap() {
     --scripts 'cloud-init status --wait >/dev/null; cloud-init status;
       tail -3 /var/log/cloud-init-output.log')"
   echo "$out"
-  if ! grep -q "bootstrap done" <<<"$out"; then
+  if ! grep -q "^bootstrap done$" <<<"$out"; then
     echo "First-boot setup failed; see /var/log/cloud-init-output.log" >&2
     exit 1
   fi
@@ -75,8 +74,8 @@ ensure_role() {
   # Creates the role, or narrows an existing one to exactly these actions.
   local name="$1" actions="$2" id scope
   scope="/subscriptions/$SUBSCRIPTION/resourceGroups/$RG"
-  id="$(az role definition list --name "$name" --query '[0].name' -o tsv \
-    2>/dev/null)"
+  id="$(az role definition list --name "$name" --scope "$scope" \
+    --query '[0].name' -o tsv 2>/dev/null)"
   if [[ -n "$id" ]]; then
     az role definition update -o none --role-definition "{
       \"name\": \"$id\",
@@ -161,6 +160,7 @@ deploy_function() {
 main() {
   create_network
   create_vm
+  wait_for_bootstrap
   grant_vm_sleep
   create_function
   say "done"

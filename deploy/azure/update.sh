@@ -23,7 +23,8 @@ git log --oneline -1
 bash deploy/azure/vm/bootstrap.sh '$SITE_HOST' > /var/log/rokos-update.log 2>&1 \
   || { tail -30 /var/log/rokos-update.log; exit 1; }
 tail -5 /var/log/rokos-update.log
+echo ROKOS-UPDATE-OK-7f3c
 ")"
 echo "$out"
-grep -q "bootstrap done" <<<"$out" || { echo "Update failed." >&2; exit 1; }
+grep -qx "ROKOS-UPDATE-OK-7f3c" <<<"$out" || { echo "Update failed." >&2; exit 1; }
 "$HERE/provision.sh" --function-only

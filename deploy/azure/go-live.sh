@@ -24,7 +24,8 @@ endpoint="$(az cognitiveservices account show -g "$OPENAI_RG" \
 # Chat completions only: the built-in OpenAI User role would also allow
 # embeddings, images, and other billable calls the game never makes.
 role="Rokos Tasks OpenAI Chat $SUFFIX"
-if [[ -z "$(az role definition list --name "$role" --query '[0].id' -o tsv)" ]]; then
+if [[ -z "$(az role definition list --name "$role" --scope "$openai_id" \
+    --query '[0].id' -o tsv)" ]]; then
   az role definition create -o none --role-definition "{
     \"Name\": \"$role\",
     \"Description\": \"Roko's Tasks: chat completions on one Azure OpenAI account\",

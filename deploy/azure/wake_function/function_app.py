@@ -17,7 +17,7 @@ import urllib.request
 from typing import Any
 
 import azure.functions as func
-from wake_logic import TokenCache, WakeStatus, decide
+from wake_logic import TokenCache, WakeStatus, decide, site_answers
 
 ARM = "https://management.azure.com"
 COMPUTE_API = "2024-07-01"
@@ -26,8 +26,6 @@ TOKEN_API = "2019-08-01"
 STATUS_CACHE_SECONDS = 2.0
 PROBE_TIMEOUT_SECONDS = 3.0
 ARM_TIMEOUT_SECONDS = 10.0
-# urllib follows redirects, so a 3xx never gets here; 4xx or 5xx isn't ready.
-HTTP_ERROR = 400
 
 app = func.FunctionApp(http_auth_level=func.AuthLevel.ANONYMOUS)
 _tokens = TokenCache()
@@ -73,17 +71,13 @@ def _arm(method: str, path: str) -> dict[str, Any]:
 
 
 def _site_answers() -> bool:
-    """Return True if the game's front page answers normally (< 400)."""
+    """Return True if the game's front page answers normally."""
     request = urllib.request.Request(
         f"{_setting('SITE_URL')}/", headers={"User-Agent": "rokos-wake"}
     )
-    try:
-        with urllib.request.urlopen(request, timeout=PROBE_TIMEOUT_SECONDS):
-            return True
-    except urllib.error.HTTPError as error:
-        return error.code < HTTP_ERROR
-    except (urllib.error.URLError, TimeoutError, OSError):
-        return False
+    return site_answers(
+        lambda: urllib.request.urlopen(request, timeout=PROBE_TIMEOUT_SECONDS)
+    )
 
 
 def _status() -> WakeStatus:
