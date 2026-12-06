@@ -2,10 +2,11 @@
 File: play.js
 Description: Manages browser-based Python execution, input styles,
     turn scheduling, worker lifecycle, and timeout recovery.
-Author(s): Steph Rivera
+Author(s): Steph Rivera, Tyler Black
 */
 
-const TICK_INTERVAL_MS = 100;
+// Run's keys rate comes from config/game.toml; this is only a fallback.
+const DEFAULT_TICK_INTERVAL_MS = 100;
 const TICK_TIMEOUT_MS = 1000;
 
 const INPUT_STATE = 0;
@@ -20,6 +21,7 @@ const TIMEOUT_MESSAGE =
   "Check for an infinite loop.";
 
 export function create_player({
+  tick_interval_ms = DEFAULT_TICK_INTERVAL_MS,
   on_state = () => {},
   on_frame = () => {},
   on_input = () => {},
@@ -127,7 +129,7 @@ export function create_player({
       ? 0
       : Math.max(
         0,
-        TICK_INTERVAL_MS - (performance.now() - last_tick_at),
+        tick_interval_ms - (performance.now() - last_tick_at),
       );
 
     tick_timer = setTimeout(send_tick, delay);

@@ -10,6 +10,7 @@ Author(s): Richard Hall, Tyler Black, Steph Rivera, Cameron Greeson
 const BUSY_LABEL = "The Overlord is playing your program…";
 const FAILED_REQUEST = "Grading is unavailable. This submit didn't count.";
 const CONFLICT = 409;
+const FINAL_VERDICT_KEY = "rokos:final-verdict";
 
 function part(verdict_panel, test_id) {
   return verdict_panel.querySelector(`[data-testid="${test_id}"]`);
@@ -22,17 +23,75 @@ function show_code(element, text) {
 
 function show_verdict(panel, verdict) {
   panel.classList.toggle("game-verdict--pass", verdict.passed);
+
   const heading = part(panel, "game-verdict-heading");
   heading.textContent = verdict.heading;
   heading.hidden = !verdict.heading;
-  part(panel, "game-verdict-reason").textContent = verdict.reason ?? "";
+
+  const reason = part(panel, "game-verdict-reason");
+  show_code(reason, verdict.reason);
+
+  const turn = Number.isInteger(verdict.turn) && !verdict.passed
+    ? `Turn: ${verdict.turn}`
+    : "";
+  show_code(part(panel, "game-verdict-turn"), turn);
+
+  const inputs = Array.isArray(verdict.inputs) && !verdict.passed
+    ? `Inputs: ${JSON.stringify(verdict.inputs)}`
+    : "";
+  show_code(part(panel, "game-verdict-inputs"), inputs);
+
+  const screen = part(panel, "game-verdict-screen");
+  const frame = part(panel, "game-verdict-frame");
+  const has_screen = typeof verdict.last_screen === "string";
+
+  frame.textContent = has_screen ? verdict.last_screen : "";
+  frame.hidden = !has_screen;
+  screen.hidden = !has_screen;
+
   show_code(part(panel, "game-verdict-traceback"), verdict.traceback);
-  show_code(part(panel, "game-verdict-frame"), verdict.last_screen);
+
   panel.hidden = false;
 }
 
 function show_message(panel, message) {
   show_verdict(panel, {passed: false, heading: "", reason: message});
+}
+
+function save_final_verdict(run_id, verdict) {
+  try {
+    sessionStorage.setItem(
+      FINAL_VERDICT_KEY,
+      JSON.stringify({run_id: String(run_id), verdict}),
+    );
+  } catch {
+    // Unavailable storage must not prevent game progression.
+  }
+}
+
+function restore_final_verdict(panel) {
+  try {
+    const saved = sessionStorage.getItem(FINAL_VERDICT_KEY);
+    sessionStorage.removeItem(FINAL_VERDICT_KEY);
+
+    if (!saved || !panel.hidden) return;
+
+    const {run_id, verdict} = JSON.parse(saved);
+
+    if (run_id === panel.dataset.finalRun && verdict?.passed === false) {
+      show_verdict(panel, verdict);
+    }
+  } catch {
+    // The result screen remains usable without saved feedback.
+  }
+}
+
+const final_panel = document.querySelector(
+  '[data-testid="game-verdict"][data-final-run]',
+);
+
+if (final_panel) {
+  restore_final_verdict(final_panel);
 }
 
 async function post_attempt(button, {code, stage}, auto) {
@@ -80,6 +139,11 @@ export function init_submit(
         window.location.reload();
       } else if (ok) {
         show_verdict(panel, body.verdict);
+
+        if (body.run.status === "lost") {
+          save_final_verdict(button.dataset.run, body.verdict);
+        }
+
         on_graded(body);
         reloading = body.run.status !== "in_progress";
       } else {

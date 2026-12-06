@@ -1,6 +1,10 @@
 """
 File: seed.py
-Description: Seeds validated campaign files into the database.
+Description: Seeds validated campaign files into the database: the
+    hand-written seeds and the reviewed, committed generated campaigns.
+    Committed files only get the checks that don't play a program, because
+    CI already played every one in full; a folder named on the command
+    line is played in full (generated files in the runner).
 Author(s): Tyler Black
 """
 
@@ -15,9 +19,20 @@ if str(_ROOT) not in sys.path:
 
 from sqlalchemy.exc import SQLAlchemyError  # noqa: E402
 
+from src.business.campaigns.check_runner import CheckPlayer  # noqa: E402
+from src.business.campaigns.runner_player import (  # noqa: E402
+    RunnerCheckPlayer,
+)
 from src.business.campaigns.seed_loader import (  # noqa: E402
     CampaignValidationError,
     SeedLoader,
+)
+from src.business.runner_client import (  # noqa: E402
+    RunnerClient,
+    RunnerUnavailableError,
+)
+from src.business.runner_transport import (  # noqa: E402
+    default_runner_transport,
 )
 from src.data.database import db  # noqa: E402
 from src.data.repositories.campaign_repository import (  # noqa: E402
@@ -29,12 +44,52 @@ DEFAULT_DATABASE_URL = (
 )
 
 
-def seed_campaigns(seed_dir: Path, database_url: str) -> int:
-    """Validate and upsert all seed campaigns into the database.
+SEED_DIR = Path("content/campaigns/seed")
+GENERATED_DIR = Path("content/campaigns/generated")
+
+
+def source_of(directory: Path) -> str:
+    """Return "seed" only for the hand-written seed folder.
+
+    Anything else might hold LLM-written code, so it's treated as
+    generated and played only in the runner.
+    """
+    seed_root = SEED_DIR.resolve()
+    folder = directory.resolve()
+    return (
+        "seed"
+        if folder == seed_root or seed_root in folder.parents
+        else ("generated")
+    )
+
+
+def player_for(source: str, directory: Path) -> CheckPlayer | None:
+    """Return the runner-backed player for generated files, else None.
+
+    LLM-written campaigns are only ever played in the runner sandbox, so a
+    folder of them needs the runner (``make runner``).
+    """
+    if source == "seed" or not any(directory.rglob("*.json")):
+        return None
+    return RunnerCheckPlayer(
+        RunnerClient(transport=default_runner_transport())
+    )
+
+
+def seed_campaigns(
+    directories: list[tuple[Path, str]],
+    database_url: str,
+    replay: bool = True,
+) -> int:
+    """Validate and upsert campaign files into the database.
 
     Args:
-        seed_dir: Directory containing seed campaign JSON files.
+        directories: Each folder to load and the source it records
+            (``"seed"`` or ``"generated"``).
         database_url: Database connection string.
+        replay: Play every program. False skips that for the committed
+            folders, which CI played in full (``make validate-campaigns``)
+            before they merged, so the stack starts in seconds.
 
     Returns:
         0 on success, 1 on failure.
@@ -44,7 +99,16 @@ def seed_campaigns(seed_dir: Path, database_url: str) -> int:
     repo = CampaignRepository(session)
     try:
         loader = SeedLoader(repo)
-        loaded = loader.load_directory(seed_dir)
+        loaded = [
+            campaign
+            for directory, source in directories
+            for campaign in loader.load_directory(
+                directory,
+                source,
+                player_for(source, directory) if replay else None,
+                replay,
+            )
+        ]
         repo.commit()
         print(f"Successfully seeded {len(loaded)} campaign(s).")
         return 0
@@ -52,6 +116,7 @@ def seed_campaigns(seed_dir: Path, database_url: str) -> int:
         CampaignValidationError,
         json.JSONDecodeError,
         OSError,
+        RunnerUnavailableError,
         SQLAlchemyError,
     ) as exc:
         repo.rollback()
@@ -63,10 +128,12 @@ def seed_campaigns(seed_dir: Path, database_url: str) -> int:
 
 def main(argv: list[str]) -> int:
     """Entry point for the seed CLI utility."""
-    default_dir = Path("content/campaigns/seed")
-    seed_path = Path(argv[1]) if len(argv) > 1 else default_dir
     db_url = os.getenv("DATABASE_URL", DEFAULT_DATABASE_URL)
-    return seed_campaigns(seed_path, db_url)
+    if len(argv) > 1:
+        folder = Path(argv[1])
+        return seed_campaigns([(folder, source_of(folder))], db_url)
+    committed = [(SEED_DIR, "seed"), (GENERATED_DIR, "generated")]
+    return seed_campaigns(committed, db_url, replay=False)
 
 
 if __name__ == "__main__":  # pragma: no cover - thin CLI entrypoint

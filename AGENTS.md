@@ -118,7 +118,8 @@ styling. Reviewers rate a hard-coded value as MED
 | `src/business/` | Services, grading, scoring, campaign validation, `llm/` (US11) |
 | `src/data/` | SQLAlchemy models, repositories, Alembic migrations |
 | `src/runner/` | Sandbox service in its own container. **Security-sensitive.** |
-| `content/` | Seed campaigns (JSON) and Overlord dialogue (YAML) |
+| `content/` | Seed campaigns, committed generated campaigns (`campaigns/generated/`), and Overlord dialogue (YAML) |
+| `config/` | Human-tuned settings: tier rules, LLM models, prices, caps, and prompts. Read [HOW_TO_CONFIG.md](HOW_TO_CONFIG.md) |
 | `tests/` | `unit/`, `integration/`, `runner/`, `e2e/` (Selenium) |
 
 ## Where to read more
@@ -131,7 +132,7 @@ styling. Reviewers rate a hard-coded value as MED
 | Writing tests | [.agents/testing.md](.agents/testing.md) |
 | Opening a PR | [.agents/pull-requests.md](.agents/pull-requests.md) |
 | Creating an issue or tech-debt ticket | [.agents/tickets.md](.agents/tickets.md) |
-| Anything touching `src/business/llm/` | [.agents/llm-policy.md](.agents/llm-policy.md) |
+| Anything touching `src/business/llm/` or `config/` | [.agents/llm-policy.md](.agents/llm-policy.md), [config/README.md](config/README.md) |
 
 Skills (step-by-step procedures any agent can follow):
 [.agents/skills/team-review](.agents/skills/team-review/SKILL.md) and

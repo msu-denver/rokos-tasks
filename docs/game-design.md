@@ -114,17 +114,17 @@ Selecting a difficulty configures the number of cumulative stages, per-stage cou
 
 | Difficulty | Stages | Time / Stage | Starting Lives | Score Multiplier | Example Projects |
 | :--- | :---: | :---: | :---: | :---: | :--- |
-| **Beginner** | 2 | 4 min | 4 | 1.0x | Traffic Light, Etch-a-Sketch |
-| **Easy** | 3 | 5 min | 3 | 1.25x | Vending Machine, Hangman |
-| **Medium** | 3 | 6 min | 3 | 1.5x | **ASCII Pong**, Minesweeper |
-| **Hard** | 4 | 7 min | 3 | 2.0x | ASCII Snake, Wave Defense Simulator |
-| **Expert** | 5 | 8 min | 2 | 2.5x | Dungeon Crawler, Turn-Based Combat |
-| **Impossible** | 5 | 8 min | 1 | 3.0x | Mini Stack VM, CPU Process Scheduler |
+| **Beginner** | 2 | 6 min | 4 | 1.0x | Traffic Light, Etch-a-Sketch |
+| **Easy** | 3 | 7 min | 3 | 1.25x | Vending Machine, Hangman |
+| **Medium** | 3 | 11 min | 3 | 1.5x | **ASCII Pong**, Minesweeper |
+| **Hard** | 4 | 13 min | 3 | 2.0x | ASCII Snake, Wave Defense Simulator |
+| **Expert** | 5 | 15 min | 2 | 2.5x | Dungeon Crawler, Turn-Based Combat |
+| **Impossible** | 5 | 20 min | 1 | 3.0x | Mini Stack VM, CPU Process Scheduler |
 
 Beginner and Easy should lean heavily on the **hand-checked seed library**; LLM-generated campaigns fill out Medium and above.
 
 ### 3.2 Run vs. Submit
-* **Run (unlimited, no life penalty):** Runs the player's program **in the browser via Pyodide** (Python compiled to WebAssembly), like `python main.py`. Its output goes to the console panel under the editor. Pyodide runs in a Web Worker: when the program calls `input()`, the worker blocks on a `SharedArrayBuffer` until the page hands it a line, either a typed line (`lines`) or the keys pressed since the last call (`keys`, input styles in [§2.2](#22-the-stage-contract-a-program-the-overlord-can-play)).
+* **Run (unlimited, no life penalty):** Runs the player's program **in the browser via Pyodide** (Python compiled to WebAssembly), like `python main.py`. Its output goes to the console panel under the editor. Pyodide runs in a Web Worker: when the program calls `input()`, the worker blocks on a `SharedArrayBuffer` until the page hands it a line, either a typed line (`lines`) or the keys pressed since the last call (`keys`, input styles in [§2.2](#22-the-stage-contract-a-program-the-overlord-can-play)). Run never contacts our server, output is capped at 10,000 characters, and Stop ends a run without touching lives or score. Pyodide is **not** a security sandbox: it only protects the player's own browser, which is why grading never trusts it.
 * **Submit (graded, costs 1 life on failure):** Clicking **Submit**, or letting the countdown reach `00:00`, has the Overlord play the program in the **server sandbox** ([§2.4](#24-submission-evaluation-the-overlord-plays-it-no-llm)). Check scripts never leave the server.
 
 ### 3.3 Deterministic Leaderboard Scoring
