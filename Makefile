@@ -6,8 +6,14 @@
 
 PYTHON ?= python3
 LINT_PATHS = src tests scripts deploy
+# Extra pytest arguments for `make coverage-run`, for example
+# PYTEST_ARGS=tests/unit. CI uses it to run the suite as parallel jobs.
+PYTEST_ARGS ?=
+# What `make coverage-run` starts first. A CI job whose tests never reach
+# the Docker runner passes COVERAGE_DEPS=db and skips building it.
+COVERAGE_DEPS ?= db runner
 
-.PHONY: setup lint fmt test coverage check dev up down db runner migrate seed validate-campaigns \
+.PHONY: setup lint fmt test coverage coverage-run coverage-report check dev up down db runner migrate seed validate-campaigns \
 	validate-dialogue generate-campaigns generate-local stock-local \
 	generate-campaigns-and-play llm-smoke llm-spend refill
 
@@ -48,10 +54,18 @@ test: db runner
 	LLM_MODE=fake $(PYTHON) -m pytest
 
 ## Tests under coverage; fails under 90%. HTML report in htmlcov/.
+coverage: coverage-run coverage-report
+
+## The test run alone. It writes coverage data to COVERAGE_FILE
+## (.coverage by default). CI runs it once per job with its own
+## PYTEST_ARGS, then combines the data files before reporting.
+coverage-run: $(COVERAGE_DEPS)
+	LLM_MODE=fake $(PYTHON) -m coverage run -m pytest $(PYTEST_ARGS)
+
+## The HTML and terminal reports from the coverage data on disk.
 ## (The leading "-" keeps going if html trips fail_under, so the report
 ## below still prints the missing lines before failing.)
-coverage: db runner
-	LLM_MODE=fake $(PYTHON) -m coverage run -m pytest
+coverage-report:
 	-$(PYTHON) -m coverage html
 	$(PYTHON) -m coverage report
 
