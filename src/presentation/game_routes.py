@@ -53,7 +53,6 @@ from src.business.service_factory import (
 game_blueprint = Blueprint("game", __name__)
 logger = logging.getLogger(__name__)
 
-# Placeholder wording until the PO decides; US10 moves it to dialogue.
 UNAVAILABLE = "Grading is unavailable. This submit didn't count."
 STALE = "This page is out of date."
 
@@ -95,12 +94,12 @@ def create_run() -> Response | str:
     try:
         difficulty = Difficulty(request.form.get("difficulty"))
     except ValueError:
-        abort(400)
+        abort(HTTPStatus.BAD_REQUEST)
 
     replace_active = request.form.get("replace_active") == "yes"
     expected_active_id = request.form.get("active_run_id", type=int)
     if "active_run_id" in request.form and expected_active_id is None:
-        abort(400)
+        abort(HTTPStatus.BAD_REQUEST)
 
     game = build_game_service()
     try:
@@ -163,7 +162,7 @@ def play(run_id: int) -> Response | str:
             )
 
     except RunNotFoundError:
-        abort(404)
+        abort(HTTPStatus.NOT_FOUND)
 
     response = make_response(
         render_template(
@@ -201,7 +200,7 @@ def submit() -> tuple[Response, int]:
     """Grade the editor's code and apply the verdict to the run."""
     payload = request.get_json(silent=True)
     if not isinstance(payload, dict):
-        abort(400)
+        abort(HTTPStatus.BAD_REQUEST)
     run_id, stage = payload.get("run_id"), payload.get("stage")
     code = payload.get("code")
     auto = payload.get("auto", False)
@@ -211,7 +210,7 @@ def submit() -> tuple[Response, int]:
         and isinstance(code, str)
         and isinstance(auto, bool)
     ):
-        abort(400)
+        abort(HTTPStatus.BAD_REQUEST)
 
     game = build_game_service(current_app.config["RUNNER_URL"])
     try:
@@ -219,11 +218,11 @@ def submit() -> tuple[Response, int]:
             current_user.id, run_id, code, stage, auto=auto
         )
     except RunNotFoundError:
-        abort(404)
+        abort(HTTPStatus.NOT_FOUND)
     except RunFinishedError:
-        abort(409)
+        abort(HTTPStatus.CONFLICT)
     except InvalidCodeError:
-        abort(400)
+        abort(HTTPStatus.BAD_REQUEST)
     except StaleSubmitError:
         return _message(HTTPStatus.CONFLICT, STALE)
     except (

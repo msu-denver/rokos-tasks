@@ -30,6 +30,10 @@ from src.data.repositories.campaign_repository import CampaignRepository
 
 logger = logging.getLogger(__name__)
 
+# Only hand-written seeds may be played on the host. LLM-written code runs
+# only in the runner sandbox (US11 AC6), even after a human reviewed it.
+TRUSTED_FILE_SOURCES = ("seed",)
+
 
 class CampaignValidationError(Exception):
     """Raised when a campaign fails validation during loading."""
@@ -42,11 +46,6 @@ class CampaignValidationError(Exception):
 
 class UntrustedCampaignError(ValueError):
     """An untrusted campaign was loaded without a runner-backed player."""
-
-
-# Only hand-written seeds may be played on the host. LLM-written code runs
-# only in the runner sandbox (US11 AC6), even after a human reviewed it.
-TRUSTED_FILE_SOURCES = ("seed",)
 
 
 class SeedLoader:

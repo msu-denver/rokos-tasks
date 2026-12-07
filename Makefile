@@ -29,10 +29,11 @@ lint:
 		$(LINT_PATHS)
 	$(PYTHON) scripts/check_headers.py
 
-## Auto-format and apply safe lint fixes.
+## Apply safe lint fixes, then auto-format. In that order, because a fix
+## can leave code the formatter would lay out differently.
 fmt:
-	$(PYTHON) -m ruff format $(LINT_PATHS)
 	$(PYTHON) -m ruff check --fix $(LINT_PATHS)
+	$(PYTHON) -m ruff format $(LINT_PATHS)
 
 ## Start Postgres db container for local testing if not running in CI.
 db:

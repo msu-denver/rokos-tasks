@@ -30,11 +30,9 @@ let tick_number = 0;
 
 let pending_screen = "";
 
-
 function wait(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
-
 
 async function load_pyodide() {
   // A static import that fails kills the worker with no message at all, so
@@ -54,7 +52,6 @@ async function load_pyodide() {
   }
 }
 
-
 async function init_python() {
   try {
     pyodide = await load_pyodide();
@@ -69,7 +66,6 @@ async function init_python() {
     });
   }
 }
-
 
 function read_tick_input(shared) {
   // Deliver the current screen before blocking for input.
@@ -109,7 +105,6 @@ function read_tick_input(shared) {
   return input + "\n";
 }
 
-
 function create_stdin(shared) {
   const encoder = new TextEncoder();
   let pending = new Uint8Array(0);
@@ -132,7 +127,6 @@ function create_stdin(shared) {
   };
 }
 
-
 function truncate_output(output) {
   if (output.length <= MAX_OUTPUT_LENGTH) {
     return output;
@@ -149,14 +143,12 @@ function process_output(output) {
   );
 }
 
-
 function take_screen() {
   const screen = truncate_output(pending_screen);
   pending_screen = "";
 
   return screen.endsWith("\n") ? screen.slice(0, -1) : screen;
 }
-
 
 function run_program(code, input_buffer) {
   if (
@@ -272,7 +264,6 @@ error
   }
 }
 
-
 self.addEventListener("message", (event) => {
   const {type, code, input_buffer} = event.data;
 
@@ -292,6 +283,5 @@ self.addEventListener("message", (event) => {
     });
   }
 });
-
 
 init_python();
