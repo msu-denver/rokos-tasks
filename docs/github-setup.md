@@ -21,9 +21,11 @@
   branches auto-delete** after merge. Protected branches such as `dev`
   are never auto-deleted.
 - Labels `story`, `task`, and `tech-debt` exist.
-- Workflows written: `.github/workflows/ci.yml` (job `check`: lint,
-  header check, every test including Selenium, coverage of at least
-  90%) and `.github/workflows/pr-format.yml` (job `pr-format`).
+- Workflows written: `.github/workflows/ci.yml` (lint, header check,
+  campaign validation, and every test including Selenium run as
+  parallel jobs; job `check` combines their coverage, enforces at least
+  90%, and reports the overall result) and
+  `.github/workflows/pr-format.yml` (job `pr-format`).
 - Actions are free here because the repo is public. Nobody's personal
   minutes are spent.
 

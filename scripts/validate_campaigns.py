@@ -8,6 +8,7 @@ Author(s): Tyler Black
 """
 
 import sys
+from contextlib import closing
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parent.parent
@@ -32,6 +33,7 @@ from src.business.runner_client import (  # noqa: E402
     RunnerUnavailableError,
 )
 from src.business.runner_transport import (  # noqa: E402
+    RunnerTransport,
     default_runner_transport,
 )
 
@@ -50,11 +52,30 @@ def is_generated(path: Path) -> bool:
     return SEED_DIR.resolve() not in path.resolve().parents
 
 
-def runner_player() -> CheckPlayer:
+def runner_player(transport: RunnerTransport) -> CheckPlayer:
     """Return a player that runs every program in the runner sandbox."""
-    return RunnerCheckPlayer(
-        RunnerClient(transport=default_runner_transport())
-    )
+    return RunnerCheckPlayer(RunnerClient(transport=transport))
+
+
+def campaign_errors(file_path: Path, player: CheckPlayer) -> list[str]:
+    """Return one file's errors, playing a generated file in the runner.
+
+    Args:
+        file_path: The campaign JSON file.
+        player: The runner-backed player, used for generated files only.
+
+    Returns:
+        The file's validation errors, or an empty list if it is valid.
+    """
+    if not is_generated(file_path):
+        return CampaignValidator.validate_file(file_path)
+    try:
+        return CampaignValidator.validate_file(file_path, player)
+    except RunnerUnavailableError as error:
+        return [
+            f"[{file_path}] Generated campaigns are validated in the "
+            f"runner; start it with `make runner` ({error})."
+        ]
 
 
 def misfiled_problems(generated_dir: Path) -> list[str]:
@@ -123,20 +144,12 @@ def validate_all_campaigns(
         return 0
 
     all_errors: list[str] = list(problems or [])
-    player = None
-    for file_path in paths:
-        if is_generated(file_path):
-            player = player or runner_player()
-            try:
-                errors = CampaignValidator.validate_file(file_path, player)
-            except RunnerUnavailableError as error:
-                errors = [
-                    f"[{file_path}] Generated campaigns are validated in the "
-                    f"runner; start it with `make runner` ({error})."
-                ]
-        else:
-            errors = CampaignValidator.validate_file(file_path)
-        all_errors.extend(errors)
+    # One transport for the whole run. It reaches the runner only when a
+    # generated file is played, so a run of seeds alone never needs it.
+    with closing(default_runner_transport()) as transport:
+        player = runner_player(transport)
+        for file_path in paths:
+            all_errors.extend(campaign_errors(file_path, player))
 
     if all_errors:
         print(f"Validation failed with {len(all_errors)} error(s):")

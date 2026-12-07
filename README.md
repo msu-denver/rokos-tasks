@@ -92,8 +92,8 @@ old JavaScript.
 - **A test:** rerun just that file, for example `pytest tests/unit/test_game_service.py -x`.
 - **Coverage under 90%:** run `make coverage` and open `htmlcov/index.html` to see the missed lines.
 
-CI runs the same `make check` on every push and pull request to `dev` and
-`main`. See [Testing](#testing) for what each kind of test covers.
+CI runs the same checks as `make check`, split into parallel jobs, on every
+push and pull request to `dev` and `main`. See [Testing](#testing) for what each kind of test covers.
 
 ## Rules
 
@@ -439,7 +439,7 @@ Source: [uml/class.wsd](uml/class.wsd). Class responsibilities: [roadmap §14.3]
 Every change passes the same gates:
 
 - **`make check` before every PR:** Ruff lint and format, pycodestyle, the file-header check, seed-campaign validation, and the full test suite under coverage (fails below 90%). Tests always run with `LLM_MODE=fake`.
-- **GitHub Actions CI:** every push and pull request to `dev` or `main` runs the same `make check` on Linux, then builds the Docker images. Two more checks guard pull requests: the PR format check (Manual Testing has one sentence and one screenshot) and only-`dev`-into-`main`.
+- **GitHub Actions CI:** every push and pull request to `dev` or `main` runs the same checks as `make check` on Linux, as parallel jobs whose coverage is combined for the 90% gate, and builds the Docker images. Two more checks guard pull requests: the PR format check (Manual Testing has one sentence and one screenshot) and only-`dev`-into-`main`.
 - **Unit tests** (`tests/unit/`): services and helpers in isolation, with fakes in place of the database and the runner.
 - **Integration tests on PostgreSQL** (`tests/integration/`): routes and repositories against a real PostgreSQL test database (`rokos_test`), including the row locks that keep concurrent submits and run starts safe.
 - **Sandbox tests** (`tests/runner/`): hostile programs (fork bombs, memory bombs, network access, reading secrets) against the real runner container.
