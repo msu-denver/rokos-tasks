@@ -5,8 +5,8 @@ Every GitHub issue follows one of three shapes: **story**, **task**, or
 nothing. If a section doesn't apply, write "None."
 
 Templates: [.github/ISSUE_TEMPLATE/](../.github/ISSUE_TEMPLATE/).
-Finished examples: the Sprint 1 story drafts in
-[scrum/sprint_1/issues/](../scrum/sprint_1/issues/).
+Finished example: the posted story
+[US1: Register](https://github.com/msu-denver/rokos-tasks/issues/2).
 
 ## Contents
 1. [Labels](#labels)
@@ -195,7 +195,7 @@ issue is closed after its PR merges into `dev`
 ## Posting
 
 ```bash
-gh issue create --title "US1: Register" --label story --label P1 --body-file scrum/sprint_1/issues/US1.md
+gh issue create --title "US1: Register" --label story --label P1 --body-file us1.md
 ```
 
 Don't create task issues or sub-issues for a story's work: it stays

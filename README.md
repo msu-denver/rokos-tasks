@@ -433,8 +433,8 @@ Source: [uml/class.wsd](uml/class.wsd). Class responsibilities: [roadmap §14.3]
 | Daily standups | Asynchronous Discord standup logs, by sprint | [scrum/DAILY_STANDUPS.md](scrum/DAILY_STANDUPS.md) |
 | Creative section | UI, story, and Overlord design decisions, by sprint | [scrum/CREATIVE_SECTION.md](scrum/CREATIVE_SECTION.md) |
 | Reviews and retrospectives | Work finished in each sprint, and what the team changed after it | [scrum/REVIEWS_AND_RETROSPECTIVES.md](scrum/REVIEWS_AND_RETROSPECTIVES.md) |
-| Story issues | Each story's acceptance criteria and tasks, as posted to GitHub | [scrum/sprint_1/issues/](scrum/sprint_1/issues/) |
-| Board | To Do → In Progress → In Review → Done (GitHub Projects) | _TBD (board link)_ |
+| Story issues | Each story's acceptance criteria and tasks, as posted to GitHub | [GitHub issues labeled `story`](https://github.com/msu-denver/rokos-tasks/issues?q=label%3Astory) |
+| Board | To Do → In Progress → In Review → Done (GitHub Projects) | Screenshots at the end of each sprint: [Sprint 1](scrum/project_board/sprint1_kanban_2026-11-21.png), [Sprint 2](scrum/project_board/sprint2_kanban_2026-11-28.png), [Sprint 3](scrum/project_board/sprint3_kanban_2026-12-05.png) |
 | Burndown chart | Remaining story points by date | [Burndown Chart](#burndown-chart) |
 | UML | Use case, class, and US6 sequence diagrams | [uml/](uml/) |
 | Manual testing | One sentence and one screenshot in every PR, and a Testing line in every review | Each PR's `## Manual Testing` section |
@@ -505,3 +505,7 @@ docker compose --profile dev down -v    # also delete the database volume
 ```
 
 More commands (logs, rebuilding, a database console): [Docker Cheatsheet](#docker-cheatsheet).
+
+The hosted game (linked at the top) runs on one Azure VM that sleeps when
+no one is playing. How it's set up, what it costs, and the deploy commands:
+[deploy/azure/README.md](deploy/azure/README.md).
