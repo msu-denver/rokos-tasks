@@ -1,18 +1,18 @@
 """
 File: runner_client.py
-Description: The only code that talks to the sandbox runner container.
-    Sends a player's program and a stage's check script to the runner's
-    POST /grade and returns its verdict, or raises an error that is never
-    the player's fault.
+Description: Calls the runner's /run and /grade endpoints and maps
+    infrastructure and check-script failures to business-layer errors.
 Author(s): Richard Hall, Tyler Black
 """
 
-import http.client
 import json
 import logging
-import urllib.error
-import urllib.request
 from http import HTTPStatus
+
+from src.business.runner_transport import HttpRunnerTransport, RunnerTransport
+from src.business.runner_transport import (
+    RunnerUnavailableError as RunnerUnavailableError,
+)
 
 # The runner's worst case: up to 15 s waiting for two free slots, up to
 # 12 s on the check script's clock, then reaping both slots (up to 5 s
@@ -25,23 +25,31 @@ DEFAULT_TIMEOUT_SECONDS = WORST_CASE_SECONDS + 5.0
 logger = logging.getLogger(__name__)
 
 
-class RunnerUnavailableError(Exception):
-    """The runner couldn't grade: unreachable, busy, or failed itself."""
-
-
 class CheckScriptBrokenError(Exception):
     """The stage's check script failed in the runner: a campaign bug."""
+
+
+class RunnerRejectedError(RunnerUnavailableError):
+    """The runner refused the request itself (HTTP 400), for example
+    because the program is larger than it accepts.
+    """
 
 
 class RunnerClient:
     """Calls the runner's HTTP API."""
 
     def __init__(
-        self, base_url: str, timeout: float = DEFAULT_TIMEOUT_SECONDS
+        self,
+        base_url: str | None = None,
+        timeout: float = DEFAULT_TIMEOUT_SECONDS,
+        transport: RunnerTransport | None = None,
     ) -> None:
-        """Talk to the runner at ``base_url`` (for example RUNNER_URL)."""
-        self._grade_url = base_url.rstrip("/") + "/grade"
-        self._timeout = timeout
+        """Use a supplied transport or connect to ``base_url`` over HTTP."""
+        if transport is None:
+            if base_url is None:
+                raise ValueError("a runner base URL or transport is required")
+            transport = HttpRunnerTransport(base_url, timeout)
+        self._transport = transport
 
     def grade(self, code: str, check_script: str) -> dict:
         """Have ``check_script`` play ``code`` and return the verdict.
@@ -57,42 +65,36 @@ class RunnerClient:
             RunnerUnavailableError: If the runner couldn't grade.
             CheckScriptBrokenError: If the check script itself failed.
         """
-        body = json.dumps({"code": code, "check_script": check_script})
-        request = urllib.request.Request(
-            self._grade_url,
-            data=body.encode(),
-            headers={"Content-Type": "application/json"},
-            method="POST",
+        return self._post(
+            "/grade", {"code": code, "check_script": check_script}
         )
+
+    def run(self, code: str, inputs: list[str]) -> dict:
+        """Play ``code`` through ``inputs`` and return the runner's reply."""
+        return self._post("/run", {"code": code, "inputs": inputs})
+
+    def _post(self, path: str, payload: dict) -> dict:
+        """Decode a successful reply or raise the matching runner error."""
+        code, body = self._transport.post(path, payload)
         try:
-            with urllib.request.urlopen(
-                request, timeout=self._timeout
-            ) as response:
-                return json.loads(response.read())
-        except urllib.error.HTTPError as error:
-            raise self._error_for(error) from error
-        except (
-            urllib.error.URLError,
-            TimeoutError,
-            ConnectionError,
-            http.client.HTTPException,
-        ) as error:
-            # Includes a dropped connection (RemoteDisconnected,
-            # ConnectionResetError, IncompleteRead): never the player's.
-            raise RunnerUnavailableError(str(error)) from error
-        except json.JSONDecodeError as error:
-            raise RunnerUnavailableError("the runner sent bad JSON") from error
+            reply = json.loads(body)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            reply = None
+        if not HTTPStatus.OK <= code < HTTPStatus.MULTIPLE_CHOICES:
+            raise self._error_for(code, reply)
+        if not isinstance(reply, dict):
+            raise RunnerUnavailableError("the runner sent bad JSON")
+        return reply
 
     @staticmethod
-    def _error_for(error: urllib.error.HTTPError) -> Exception:
+    def _error_for(code: int, reply: object) -> Exception:
         """Return the exception matching the runner's error reply."""
-        try:
-            status = json.loads(error.read()).get("status")
-        except (json.JSONDecodeError, AttributeError):
-            status = None
-        if error.code == HTTPStatus.INTERNAL_SERVER_ERROR and (
+        status = reply.get("status") if isinstance(reply, dict) else None
+        if code == HTTPStatus.INTERNAL_SERVER_ERROR and (
             status == "check_error"
         ):
             return CheckScriptBrokenError("the check script failed")
-        logger.error("runner replied %s (%s)", error.code, status)
-        return RunnerUnavailableError(f"runner replied {error.code}")
+        if code == HTTPStatus.BAD_REQUEST:
+            return RunnerRejectedError(f"runner replied {code}")
+        logger.error("runner replied %s (%s)", code, status)
+        return RunnerUnavailableError(f"runner replied {code}")

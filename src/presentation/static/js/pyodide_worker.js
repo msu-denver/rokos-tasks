@@ -2,10 +2,19 @@
 File: pyodide_worker.js
 Description: Executes Python programs in a Web Worker, receives input
     through shared memory, and sends program screens to the game page.
-Author(s): Steph Rivera
+    Downloads Pyodide from the CDN, retrying a failed download, and names
+    the CDN when it can't be reached.
+Author(s): Steph Rivera, Tyler Black
 */
 
-import {loadPyodide} from "https://cdn.jsdelivr.net/pyodide/v0.28.3/full/pyodide.mjs";
+const PYODIDE_BASE = "https://cdn.jsdelivr.net/pyodide/v0.28.3/full/";
+// A blocked or dropped download gets this many tries, LOAD_RETRY_MS apart
+// (then twice that), before Run reports that Python is unavailable.
+const LOAD_ATTEMPTS = 3;
+const LOAD_RETRY_MS = 1000;
+const DOWNLOAD_ERROR =
+  "Python couldn't be downloaded from cdn.jsdelivr.net. Check your " +
+  "connection, or allow that site in your ad or privacy blocker.";
 
 const INPUT_STATE = 0;
 const INPUT_LENGTH = 1;
@@ -21,10 +30,31 @@ let tick_number = 0;
 
 let pending_screen = "";
 
+function wait(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function load_pyodide() {
+  // A static import that fails kills the worker with no message at all, so
+  // the download is a dynamic import that can be caught and retried. The
+  // module can load and its own downloads (the WebAssembly and standard
+  // library) still fail, so starting Python is inside the retry too. The
+  // query string keeps a failed attempt from being reused from cache.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const url = `${PYODIDE_BASE}pyodide.mjs?attempt=${attempt}`;
+      const {loadPyodide} = await import(url);
+      return await loadPyodide({indexURL: PYODIDE_BASE});
+    } catch (error) {
+      if (attempt >= LOAD_ATTEMPTS) throw new Error(DOWNLOAD_ERROR);
+      await wait(LOAD_RETRY_MS * attempt);
+    }
+  }
+}
 
 async function init_python() {
   try {
-    pyodide = await loadPyodide();
+    pyodide = await load_pyodide();
 
     self.postMessage({
       type: "ready",
@@ -36,7 +66,6 @@ async function init_python() {
     });
   }
 }
-
 
 function read_tick_input(shared) {
   // Deliver the current screen before blocking for input.
@@ -76,7 +105,6 @@ function read_tick_input(shared) {
   return input + "\n";
 }
 
-
 function create_stdin(shared) {
   const encoder = new TextEncoder();
   let pending = new Uint8Array(0);
@@ -99,7 +127,6 @@ function create_stdin(shared) {
   };
 }
 
-
 function truncate_output(output) {
   if (output.length <= MAX_OUTPUT_LENGTH) {
     return output;
@@ -116,14 +143,12 @@ function process_output(output) {
   );
 }
 
-
 function take_screen() {
   const screen = truncate_output(pending_screen);
   pending_screen = "";
 
   return screen.endsWith("\n") ? screen.slice(0, -1) : screen;
 }
-
 
 function run_program(code, input_buffer) {
   if (
@@ -239,7 +264,6 @@ error
   }
 }
 
-
 self.addEventListener("message", (event) => {
   const {type, code, input_buffer} = event.data;
 
@@ -259,6 +283,5 @@ self.addEventListener("message", (event) => {
     });
   }
 });
-
 
 init_python();

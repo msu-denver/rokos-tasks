@@ -1,0 +1,22 @@
+{
+  "title": "Doorbell Log",
+  "difficulty": "beginner",
+  "stages": [
+    {
+      "stage": 1,
+      "prompt": "Humans needed a bell to announce their arrival; machines simply know.\nBuild Doorbell Log, a tiny game where I guess who rang; later it will accept guesses and reveal the answer. Keep the hidden visitor and show the opening log.\n- Keep the hidden visitor as \"Mina\".\n- Print \"Doorbell Log\".\n- Print \"A visitor rang. Who was it?\".\n- Print \"Choices: Mina, Omar, Priya\".",
+      "input": "none",
+      "check_script": "def check(game):\n    screen = game.screen()\n    rows = screen.rows\n    game.check(\"Doorbell Log\" in rows, \"Print Doorbell Log.\")\n    game.check(\n        \"A visitor rang. Who was it?\" in rows,\n        \"Print A visitor rang. Who was it?.\",\n    )\n    game.check(\n        \"Choices: Mina, Omar, Priya\" in rows,\n        \"Print Choices: Mina, Omar, Priya.\",\n    )\n    game.check(\n        game.finished,\n        \"Print the opening log, then end. This stage reads no input.\",\n    )\n",
+      "reference_program": "hidden_visitor = \"Mina\"\nchoices = \"Mina, Omar, Priya\"\n\nprint(\"Doorbell Log\")\nprint(\"A visitor rang. Who was it?\")\nprint(f\"Choices: {choices}\")\n",
+      "broken_program": "hidden_visitor = \"Mina\"\nchoices = \"Mina, Omar, Priya\"\n\nprint(\"Doorbell Log\")\nprint(\"A visitor rang. Who was it?\")\nprint(\"Choices: Mina, Priya, Omar\")\n"
+    },
+    {
+      "stage": 2,
+      "prompt": "Human guests demand names before failure.\nMake the doorbell log a visitor-guessing game.\nIt hides Mina while I see a question and three choices.\n- First show \"Doorbell Log\", then \"A visitor rang. Who was it?\", then \"Choices: Mina, Omar, Priya\".\n- When I type \"Mina\", print \"Correct. The Overlord remembers every ring.\" and end.\n- When I type \"Omar\" or \"Priya\", print \"Wrong. Try again.\".\n- After a wrong guess, show \"A visitor rang. Who was it?\" again.\n- Keep accepting guesses after wrong ones.",
+      "input": "lines",
+      "check_script": "TITLE = \"Doorbell Log\"\nQUESTION = \"A visitor rang. Who was it?\"\nCHOICES = \"Choices: Mina, Omar, Priya\"\nWRONG = \"Wrong. Try again.\"\nSUCCESS = \"Correct. The Overlord remembers every ring.\"\n\n\ndef has_line(screen, text):\n    return text in screen.rows\n\n\ndef check(game):\n    opening = game.screen()\n    game.check(has_line(opening, TITLE), \"Print Doorbell Log.\")\n    game.check(has_line(opening, QUESTION), \"Print the visitor question.\")\n    game.check(has_line(opening, CHOICES), \"Print the visitor choices.\")\n    game.check(not game.finished, \"Keep accepting guesses.\")\n\n    after_omar = game.send(\"Omar\")\n    game.check(\n        has_line(after_omar, WRONG) and has_line(after_omar, QUESTION),\n        \"Omar must print Wrong. Try again. and show the question again.\",\n    )\n    game.check(not game.finished, \"Keep accepting guesses after a wrong guess.\")\n\n    after_priya = game.send(\"Priya\")\n    game.check(\n        has_line(after_priya, WRONG) and has_line(after_priya, QUESTION),\n        \"Priya must print Wrong. Try again. and show the question again.\",\n    )\n    game.check(not game.finished, \"Keep accepting guesses after a wrong guess.\")\n\n    final_screen = game.send(\"Mina\")\n    game.check(\n        final_screen.rows == [SUCCESS],\n        \"Mina must print Correct. The Overlord remembers every ring.\",\n    )\n    game.check(game.finished, \"End after Mina is guessed.\")\n",
+      "reference_program": "hidden_visitor = \"Mina\"\nchoices = \"Mina, Omar, Priya\"\n\nprint(\"Doorbell Log\")\nprint(\"A visitor rang. Who was it?\")\nprint(f\"Choices: {choices}\")\n\nwhile True:\n    guess = input()\n    if guess == hidden_visitor:\n        print(\"Correct. The Overlord remembers every ring.\")\n        break\n    print(\"Wrong. Try again.\")\n    print(\"A visitor rang. Who was it?\")\n",
+      "broken_program": "hidden_visitor = \"Mina\"\nchoices = \"Mina, Omar, Priya\"\n\nprint(\"Doorbell Log\")\nprint(\"A visitor rang. Who was it?\")\nprint(f\"Choices: {choices}\")\n\nwhile True:\n    guess = input()\n    if guess == hidden_visitor:\n        print(\"Correct. The Overlord remembers every ring.\")\n        break\n    print(\"Wrong. Try again.\")\n    if guess == \"Omar\":\n        print(\"A visitor rang. Who was it?\")\n    else:\n        break\n"
+    }
+  ]
+}

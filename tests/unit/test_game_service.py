@@ -1,9 +1,10 @@
 """
 File: test_game_service.py
 Description: Tests campaign selection, run startup, and stage progression.
-Author(s): Tyler Black, Steph Rivera
+Author(s): Tyler Black, Steph Rivera, Cameron Greeson, Richard Hall
 """
 
+import random
 import subprocess
 import sys
 from datetime import UTC, datetime, timedelta
@@ -48,32 +49,123 @@ EARLIER = NOW - timedelta(days=1)
 PLAYER_ID = 7
 
 
+class RecordingChoice:
+    """A random source that records each draw and takes the first."""
+
+    def __init__(self) -> None:
+        """Start with no draws."""
+        self.draws: list[list[int]] = []
+
+    def choice(self, campaigns: list[Campaign]) -> Campaign:
+        """Record the candidates' IDs and return the first."""
+        self.draws.append([campaign.id for campaign in campaigns])
+        return campaigns[0]
+
+
 @pytest.mark.parametrize(
-    ("history", "selected_id"),
+    ("history", "candidates"),
     [
-        ({1: EARLIER}, 2),
-        ({1: NOW, 2: EARLIER, 3: EARLIER}, 2),
-        ({1: NOW, 2: NOW, 3: NOW}, 1),
+        ({1: EARLIER}, [2, 3]),
+        ({1: NOW, 2: EARLIER, 3: EARLIER}, [2, 3]),
+        ({1: NOW, 2: NOW, 3: NOW}, [1, 2, 3]),
     ],
 )
 def test_selector_uses_validated_tier_pool_and_player_history(
-    history: dict[int, datetime], selected_id: int
+    history: dict[int, datetime], candidates: list[int]
 ) -> None:
-    """Choose unplayed first, then least recently started, then lowest ID."""
+    """Draw from the unplayed, else from the least recently started."""
     campaigns = Mock(spec=CampaignRepository)
     campaigns.validated_for.return_value = [
         Campaign(id=number) for number in (3, 1, 2)
     ]
     runs = Mock(spec=RunRepository)
     runs.last_started_by_user.return_value = history
+    rng = RecordingChoice()
 
-    selected = CampaignSelector(campaigns, runs).choose(
+    selected = CampaignSelector(campaigns, runs, rng).choose(
         PLAYER_ID, Difficulty.BEGINNER
     )
 
-    assert selected.id == selected_id
+    assert rng.draws == [candidates]
+    assert selected.id == candidates[0]
     campaigns.validated_for.assert_called_once_with(Difficulty.BEGINNER)
     runs.last_started_by_user.assert_called_once_with(PLAYER_ID)
+
+
+@pytest.mark.parametrize(
+    ("history", "candidates"),
+    [
+        ({}, [2, 3]),
+        ({2: NOW}, [3]),
+        ({2: NOW, 3: EARLIER}, [1]),
+        ({1: NOW, 2: NOW, 3: EARLIER}, [3]),
+    ],
+)
+def test_selector_prefers_unplayed_generated_campaigns(
+    history: dict[int, datetime], candidates: list[int]
+) -> None:
+    """US11: an unplayed generated campaign beats an unplayed seed.
+
+    Seeds only fill gaps: once every generated campaign is played, an
+    unplayed seed comes next, and after that the least recently started
+    campaign of any kind.
+    """
+    campaigns = Mock(spec=CampaignRepository)
+    campaigns.validated_for.return_value = [
+        Campaign(id=1, source="seed"),
+        Campaign(id=3, source="generated"),
+        Campaign(id=2, source="generated"),
+    ]
+    runs = Mock(spec=RunRepository)
+    runs.last_started_by_user.return_value = history
+    rng = RecordingChoice()
+
+    CampaignSelector(campaigns, runs, rng).choose(PLAYER_ID, Difficulty.EASY)
+
+    assert rng.draws == [candidates]
+
+
+def play_through(seed: int, pool: list[Campaign]) -> list[int]:
+    """Return the order one player gets every campaign in ``pool``."""
+    campaigns = Mock(spec=CampaignRepository)
+    campaigns.validated_for.return_value = pool
+    history: dict[int, datetime] = {}
+    runs = Mock(spec=RunRepository)
+    runs.last_started_by_user.return_value = history
+    selector = CampaignSelector(campaigns, runs, random.Random(seed))
+    order = []
+    for turn in range(len(pool)):
+        chosen = selector.choose(PLAYER_ID, Difficulty.HARD)
+        history[chosen.id] = NOW + timedelta(minutes=turn)
+        order.append(chosen.id)
+    return order
+
+
+def test_players_share_campaigns_in_different_random_orders() -> None:
+    """US11: every player gets every shared campaign, in their own order.
+
+    Nothing is reserved for whoever it was generated for, and the order
+    isn't the pool's order, so one player's A, B, C is another's C, D, A.
+    """
+    pool = [Campaign(id=number, source="generated") for number in range(8)]
+
+    orders = {tuple(play_through(seed, pool)) for seed in range(5)}
+
+    assert all(sorted(order) == list(range(8)) for order in orders)
+    assert len(orders) == 5
+    assert tuple(range(8)) not in orders
+
+
+def test_selector_defaults_to_system_randomness() -> None:
+    """Without a seeded source, draws come from the OS's randomness."""
+    campaigns = Mock(spec=CampaignRepository)
+    campaigns.validated_for.return_value = [Campaign(id=1)]
+    runs = Mock(spec=RunRepository)
+    runs.last_started_by_user.return_value = {}
+    selector = CampaignSelector(campaigns, runs)
+
+    assert isinstance(selector._rng, random.SystemRandom)
+    assert selector.choose(PLAYER_ID, Difficulty.EASY).id == 1
 
 
 def test_selector_raises_when_tier_has_no_validated_campaigns() -> None:
@@ -206,6 +298,7 @@ def test_stage_view_contains_only_public_stage_data(
         status="in_progress",
         current_stage=number,
         lives=3,
+        stage_started_at=NOW,
     )
     runs.get_for_user.return_value = run
     runs.latest_checkpoint.return_value = (
@@ -228,6 +321,8 @@ def test_stage_view_contains_only_public_stage_data(
         prompt="Print twice the input.",
         input_style=input_style,
         checkpoint_code=None if number == 1 else "previous program",
+        deadline=NOW
+        + timedelta(minutes=Difficulty.BEGINNER.minutes_per_stage),
     )
     assert "secret" not in repr(view)
     runs.get_for_user.assert_called_once_with(12, PLAYER_ID)
@@ -279,8 +374,10 @@ def test_start_run_does_not_import_an_llm_client() -> None:
 
 
 RUN_ID = 12
-ARRIVED = NOW + timedelta(seconds=293)
-APPLIED = NOW + timedelta(seconds=303)
+EASY_STAGE = timedelta(minutes=Difficulty.EASY.minutes_per_stage)
+# The attempt arrives 7 seconds before the Easy deadline.
+ARRIVED = NOW + EASY_STAGE - timedelta(seconds=7)
+APPLIED = ARRIVED + timedelta(seconds=10)
 CODE = "print('ready')"
 PASS = Verdict(True, "PASS", None, None, 3, (), None, "")
 FAIL = Verdict(False, "FAIL", "rule", "Print ready.", 2, (), None, "")
@@ -350,8 +447,11 @@ def test_submit_pass_advances_using_arrival_time(
         prompt="Next prompt.",
         input_style="lines",
         checkpoint_code=CODE,
+        deadline=APPLIED + EASY_STAGE,
     )
     assert result.checkpoint_code == CODE
+    assert result.difficulty == Difficulty.EASY
+    assert result.verdict == PASS
     assert result.to_dict() == {
         "verdict": PASS.to_dict(),
         "run": {
@@ -367,6 +467,7 @@ def test_submit_pass_advances_using_arrival_time(
             "input_style": "lines",
         },
         "checkpoint": CODE,
+        "deadline": (APPLIED + EASY_STAGE).isoformat(),
     }
     grading.grade.assert_called_once_with(PLAYER_ID, RUN_ID, CODE)
     runs.commit.assert_called_once_with()
@@ -375,14 +476,19 @@ def test_submit_pass_advances_using_arrival_time(
 def test_submit_pass_at_last_stage_wins(
     submit_game: tuple[GameService, Mock, Mock, GameRun],
 ) -> None:
-    """Finish the run at its final stage, with nothing to restore."""
+    """Finish the run at its final stage, with nothing to restore.
+
+    US9 AC1: the saved score is the stage points (250 + 142) plus 150
+    for each of the three lives left.
+    """
     service, runs, _, run = submit_game
     run.current_stage = 3
     run.score = 250
 
     result = service.submit_stage(PLAYER_ID, RUN_ID, CODE, run.current_stage)
 
-    assert result.run == RunState("won", 3, 3, 392, 142)
+    assert result.run == RunState("won", 3, 3, 842, 142)
+    assert run.score == 842
     assert result.next_stage is None
     assert result.checkpoint_code is None
     runs.latest_checkpoint.assert_not_called()
@@ -520,13 +626,16 @@ def test_submit_for_another_stage_is_stale(
     runs.commit.assert_not_called()
 
 
-@pytest.mark.parametrize(("status", "total"), [("won", 267), ("lost", 0)])
+@pytest.mark.parametrize(
+    ("status", "total", "bonus"), [("won", 717, 450), ("lost", 0, None)]
+)
 def test_finished_result_view(
     submit_game: tuple[GameService, Mock, Mock, GameRun],
     status: str,
     total: int,
+    bonus: int | None,
 ) -> None:
-    """Recompute passing stage points while preserving the run total."""
+    """Recompute stage points, keep the total, and show a win's bonus."""
     service, runs, _, run = submit_game
     run.status, run.score = status, total
     runs.passed_submissions.return_value = [
@@ -535,7 +644,11 @@ def test_finished_result_view(
     ]
 
     assert service.get_result_view(PLAYER_ID, RUN_ID) == ResultView(
-        Difficulty.EASY, status, (ResultRow(1, 142), ResultRow(2, 125)), total
+        Difficulty.EASY,
+        status,
+        (ResultRow(1, 142), ResultRow(2, 125)),
+        total,
+        bonus,
     )
 
 
@@ -560,3 +673,110 @@ def test_submit_requires_grader() -> None:
         service.submit_stage(PLAYER_ID, RUN_ID, CODE, 1)
 
     runs.get_for_user.assert_not_called()
+
+
+@pytest.mark.parametrize("tier", list(Difficulty))
+def test_stage_deadline_adds_the_tier_limit(tier: Difficulty) -> None:
+    """The deadline is the stage start plus the tier's minutes per stage."""
+    run = GameRun(difficulty=tier.value, stage_started_at=NOW)
+    expected = NOW + timedelta(minutes=tier.minutes_per_stage)
+    assert GameService.stage_deadline(run) == expected
+
+
+EASY_DEADLINE = NOW + EASY_STAGE
+
+
+def service_at(runs: Mock, grading: Mock, arrived: datetime) -> GameService:
+    """Build a service whose attempt arrives at the given time."""
+    clock = Mock(side_effect=[arrived, arrived + timedelta(seconds=1)])
+    return GameService(
+        Mock(spec=CampaignSelector), runs, clock, grading=grading
+    )
+
+
+def test_manual_submit_after_deadline_times_out_without_grading(
+    submit_game: tuple[GameService, Mock, Mock, GameRun],
+) -> None:
+    """A late manual submit costs a life and never runs the code."""
+    _, runs, grading, run = submit_game
+    late = EASY_DEADLINE + timedelta(seconds=1)
+    service = service_at(runs, grading, late)
+
+    result = service.submit_stage(PLAYER_ID, RUN_ID, CODE, run.current_stage)
+
+    assert result.verdict.kind == "stage_timeout"
+    grading.grade.assert_not_called()
+    assert run.lives == 2
+    submission = runs.add_submission.call_args.args[0]
+    assert submission.failure_kind == "stage_timeout"
+    assert submission.seconds_remaining == 0
+
+
+@pytest.mark.parametrize(("seconds_late", "graded"), [(3, True), (6, False)])
+def test_auto_submit_gets_a_short_grace(
+    submit_game: tuple[GameService, Mock, Mock, GameRun],
+    seconds_late: int,
+    graded: bool,
+) -> None:
+    """An auto submit within 5 s of the deadline is graded; later, it isn't."""
+    _, runs, grading, run = submit_game
+    arrived = EASY_DEADLINE + timedelta(seconds=seconds_late)
+    service = service_at(runs, grading, arrived)
+
+    result = service.submit_stage(
+        PLAYER_ID, RUN_ID, CODE, run.current_stage, auto=True
+    )
+
+    assert grading.grade.called is graded
+    assert (result.verdict.kind == "stage_timeout") is not graded
+
+
+def test_overdue_stage_costs_one_life_on_open(
+    submit_game: tuple[GameService, Mock, Mock, GameRun],
+) -> None:
+    """Opening a run past its deadline and grace times the stage out."""
+    _, runs, grading, run = submit_game
+    opened = EASY_DEADLINE + timedelta(seconds=6)
+    service = service_at(runs, grading, opened)
+
+    assert service.expire_overdue_stage(PLAYER_ID, RUN_ID) is True
+
+    assert run.lives == 2
+    assert run.stage_started_at == opened + timedelta(seconds=1)
+    grading.grade.assert_not_called()
+    submission = runs.add_submission.call_args.args[0]
+    assert submission.failure_kind == "stage_timeout"
+    runs.commit.assert_called_once()
+
+
+@pytest.mark.parametrize("seconds_after", [-60, 0, 5])
+def test_stage_within_time_or_grace_is_left_alone(
+    submit_game: tuple[GameService, Mock, Mock, GameRun],
+    seconds_after: int,
+) -> None:
+    """Before the deadline plus 5 s, opening the run changes nothing."""
+    _, runs, grading, run = submit_game
+    opened = EASY_DEADLINE + timedelta(seconds=seconds_after)
+    service = service_at(runs, grading, opened)
+
+    assert service.expire_overdue_stage(PLAYER_ID, RUN_ID) is False
+
+    assert run.lives == 3
+    runs.lock_for_user.assert_not_called()
+    runs.add_submission.assert_not_called()
+
+
+def test_overdue_stage_already_handled_is_not_charged_twice(
+    submit_game: tuple[GameService, Mock, Mock, GameRun],
+) -> None:
+    """If another request already reset the stage, no second life is lost."""
+    _, runs, grading, run = submit_game
+    runs.lock_for_user.return_value = GameRun(
+        status="in_progress", current_stage=1, stage_started_at=APPLIED
+    )
+    service = service_at(runs, grading, EASY_DEADLINE + timedelta(seconds=6))
+
+    assert service.expire_overdue_stage(PLAYER_ID, RUN_ID) is False
+
+    runs.add_submission.assert_not_called()
+    runs.rollback.assert_called_once()

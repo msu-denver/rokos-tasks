@@ -5,12 +5,15 @@ Author(s): Tyler Black, Steph Rivera
 """
 
 import hashlib
+from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import event, func, select
 from sqlalchemy.orm import Session
 
 from src.business.difficulty import Difficulty
 from src.data.models.campaign import Campaign, Stage
+from src.data.models.game_run import GameRun
+from src.data.models.user import User
 from src.data.repositories.campaign_repository import CampaignRepository
 
 
@@ -260,6 +263,98 @@ class TestCampaignRepository:
 
         medium_list = repo.validated_for(Difficulty.MEDIUM)
         assert len(medium_list) == 0
+
+    def test_count_in_stock(self, db_session: Session) -> None:
+        """Count generated campaigns the busiest player hasn't started."""
+        repo = CampaignRepository(db_session)
+        generated = []
+        for name in ("one", "two", "three"):
+            campaign = _make_campaign(f"beginner/gen-{name}", name.title())
+            campaign.source = "generated"
+            generated.append(repo.add(campaign))
+        repo.add(_make_campaign("beginner/seed", "Seed"))
+        quarantined = _make_campaign("beginner/gen-bad", "Quarantined")
+        quarantined.source = "generated"
+        quarantined.status = "quarantined"
+        repo.add(quarantined)
+        other = _make_campaign("medium/gen-other", "Other Tier", "medium")
+        other.source = "generated"
+        repo.add(other)
+
+        assert repo.count_in_stock("beginner") == 3
+
+        busy = User(username="StockBusy", password_hash="unused")
+        casual = User(username="StockCasual", password_hash="unused")
+        db_session.add_all([busy, casual])
+        db_session.flush()
+        now = datetime.now(UTC)
+        plays = [
+            (busy, generated[0]),
+            (busy, generated[0]),
+            (busy, generated[1]),
+            (casual, generated[2]),
+        ]
+        for player, campaign in plays:
+            db_session.add(
+                GameRun(
+                    user_id=player.id,
+                    campaign_id=campaign.id,
+                    difficulty="beginner",
+                    status="abandoned",
+                    lives=4,
+                    current_stage=1,
+                    score=0,
+                    started_at=now,
+                    stage_started_at=now,
+                    ended_at=now,
+                )
+            )
+        db_session.flush()
+
+        # One statement, so the total and the plays are one snapshot.
+        statements: list[str] = []
+
+        def record(*args: object) -> None:
+            statements.append(str(args[2]))
+
+        engine = db_session.get_bind()
+        event.listen(engine, "before_cursor_execute", record)
+        try:
+            in_stock = repo.count_in_stock("beginner")
+        finally:
+            event.remove(engine, "before_cursor_execute", record)
+
+        # The busiest player started two different campaigns (one twice),
+        # so one is left in stock; seeds and other tiers don't count.
+        assert in_stock == 1
+        assert len(statements) == 1
+        assert repo.count_in_stock("medium") == 1
+        assert repo.count_in_stock("impossible") == 0
+
+    def test_recent_slugs(self, db_session: Session) -> None:
+        """Filter by tier, sort by creation time, and apply the limit."""
+        repo = CampaignRepository(db_session)
+        now = datetime.now(UTC)
+        newest = _make_campaign("beginner/newest", "Newest")
+        newest.created_at = now
+        newest.status = "quarantined"
+        repo.add(newest)
+        oldest = _make_campaign("beginner/oldest", "Oldest")
+        oldest.created_at = now - timedelta(days=2)
+        repo.add(oldest)
+        middle = _make_campaign("beginner/middle", "Middle")
+        middle.created_at = now - timedelta(days=1)
+        repo.add(middle)
+        other = _make_campaign("medium/newest", "Other Tier", "medium")
+        other.created_at = now + timedelta(days=1)
+        repo.add(other)
+
+        assert repo.recent_slugs("beginner", limit=2) == [
+            "beginner/newest",
+            "beginner/middle",
+        ]
+        assert repo.recent_slugs("beginner", limit=0) == []
+        assert repo.recent_slugs("impossible", limit=2) == []
 
     def test_cascade_delete(self, db_session: Session) -> None:
         """Verify deleting a campaign cascades to its stages."""

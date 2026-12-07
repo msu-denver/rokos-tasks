@@ -1,0 +1,12 @@
+# File: rokos-idle.service
+# Description: One idle check: hibernates the VM after IDLE_MINUTES with
+#     no visitors (see idle_check.py). Started by rokos-idle.timer.
+# Author(s): Tyler Black
+
+[Unit]
+Description=Roko's Tasks idle check
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/rokos/idle.env
+ExecStart=/usr/bin/python3 -I /opt/rokos/deploy/azure/vm/idle_check.py

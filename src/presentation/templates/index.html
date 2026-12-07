@@ -1,7 +1,8 @@
 {#
 File: index.html
-Description: Home page with registration and the player start link.
-Author(s): Tyler Black
+Description: Home page with registration, the player start link, and the
+    leaderboard link.
+Author(s): Tyler Black, Richard Hall
 #}
 {% extends "base.html" %}
 
@@ -15,5 +16,6 @@ Author(s): Tyler Black
     <a class="btn btn-primary" href="{{ url_for('auth.login') }}" data-testid="app-status">Log in</a>
     <p><a href="{{ url_for('auth.register') }}" data-testid="home-register-link">Register</a></p>
   {% endif %}
+  <p><a href="{{ url_for('leaderboard.leaderboard') }}" data-testid="home-leaderboard-link">Leaderboard</a></p>
 </div>
 {% endblock %}

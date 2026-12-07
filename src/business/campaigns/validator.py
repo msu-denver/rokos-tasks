@@ -24,16 +24,12 @@ from src.business.campaigns.check_runner import (
     TrustedSeedPlayer,
     host_play_supported,
 )
+from src.business.config_files import REPO_ROOT
 from src.business.difficulty import Difficulty
 from src.runner.grading import CHECK_SCRIPT_BYTES
 from src.runner.limits import PRODUCTION_LIMITS
 
-SCHEMA_PATH = (
-    Path(__file__).resolve().parents[3]
-    / "content"
-    / "campaigns"
-    / "schema.json"
-)
+SCHEMA_PATH = REPO_ROOT / "content" / "campaigns" / "schema.json"
 
 # Three passes catch a check script that depends on luck (a random serve).
 CHECK_PASS_RUNS = 3
@@ -147,6 +143,20 @@ def _describe(verdict: dict) -> str:
     return f"the program {verdict['reason']} at turn {verdict['turn']}"
 
 
+def _elapsed(verdict: dict, started: float) -> float:
+    """Return how long a grade took.
+
+    The runner reports how long the programs ran, timed from launch after
+    it acquired its sandbox slots, so neither its queue nor reaching it
+    (``docker compose exec`` takes about half a second) counts against the
+    budget. Without that report, it's the wall-clock time of the grade.
+    """
+    reported = verdict.get("elapsed_seconds")
+    if isinstance(reported, int | float) and not isinstance(reported, bool):
+        return float(reported)
+    return time.monotonic() - started
+
+
 def screen_program(screen: str) -> str:
     """Return a program that prints ``screen`` each time before input."""
     return _SCREEN_LOOP.format(screen=f"{screen!r}")
@@ -184,14 +194,19 @@ class CampaignValidator:
         return cls._schema
 
     @classmethod
-    def validate_file(cls, path: Path | str) -> list[str]:
-        """Validate a trusted campaign JSON file on disk.
+    def validate_file(
+        cls, path: Path | str, player: CheckPlayer | None = None
+    ) -> list[str]:
+        """Validate a campaign JSON file on disk.
 
-        On a machine that can't play programs (Windows), only the checks
-        that don't play anything run; Linux CI runs the rest.
+        A hand-written seed is played locally (on Windows, which can't play
+        programs, only the checks that don't play anything run; Linux CI
+        runs the rest). An LLM-written file must pass a runner-backed
+        ``player``.
 
         Args:
-            path: Path to the JSON file (a hand-written seed).
+            path: Path to the JSON file.
+            player: Plays the programs instead of the local player.
 
         Returns:
             List of error messages, or an empty list if valid.
@@ -203,10 +218,12 @@ class CampaignValidator:
             data = json.loads(file_path.read_text(encoding="utf-8"))
         except json.JSONDecodeError as exc:
             return [f"[{file_path}] Invalid JSON: {exc}"]
-        if not host_play_supported():
+        if player is None and not host_play_supported():
             return cls.validate_structure(data, filename=str(file_path))
         return cls.validate(
-            data, filename=str(file_path), player=TrustedSeedPlayer()
+            data,
+            filename=str(file_path),
+            player=player or TrustedSeedPlayer(),
         )
 
     @classmethod
@@ -266,14 +283,49 @@ class CampaignValidator:
         previous_reference = None
         for stage in data["stages"]:
             prefix = f"[{filename}] Stage {stage['stage']}"
-            problems = check_script_problems(stage["check_script"])
-            if not problems:
-                problems = _StageCheck(
-                    player, stage, previous_reference
-                ).problems()
+            problems = cls.stage_problems(
+                stage, previous_reference, player=player
+            )
             errors.extend(f"{prefix}: {problem}" for problem in problems)
             previous_reference = stage["reference_program"]
         return errors
+
+    @classmethod
+    def stage_problems(
+        cls,
+        stage: dict,
+        previous_reference: str | None,
+        *,
+        player: CheckPlayer,
+        solver_program: str | None = None,
+    ) -> list[str]:
+        """Validate one stage and optionally grade its independent solver.
+
+        Args:
+            stage: Stage data with its check script and programs.
+            previous_reference: Previous stage's reference, if any.
+            player: Plays the stage's programs and check script.
+            solver_program: Independent solution, if supplied.
+
+        Returns:
+            Stage problems without a filename or stage number prefix.
+        """
+        problems = check_script_problems(stage["check_script"])
+        if problems:
+            return problems
+        problems = _StageCheck(player, stage, previous_reference).problems()
+        if problems or solver_program is None:
+            return problems
+        try:
+            verdict = player.grade(solver_program, stage["check_script"])
+        except CheckRunError as error:
+            return [str(error)]
+        if verdict["verdict"] != "pass":
+            return [
+                "the independent solver's program failed its check script "
+                f"({_describe(verdict)})."
+            ]
+        return []
 
     @classmethod
     def _schema_errors(cls, data: Any, filename: str) -> list[str]:
@@ -383,7 +435,7 @@ class _StageCheck:
         for attempt in range(1, CHECK_PASS_RUNS + 1):
             started = time.monotonic()
             verdict = self._player.grade(self._reference, self._script)
-            fastest = min(fastest, time.monotonic() - started)
+            fastest = min(fastest, _elapsed(verdict, started))
             if verdict["verdict"] != "pass":
                 return [
                     "reference_program failed its check script on run "

@@ -146,8 +146,9 @@ class MemoSeedPlayer(TrustedSeedPlayer):
     """A trusted seed player that plays each program only once per session.
 
     Loading a seed validates it, which plays every program on its check
-    script. Route and UI tests load the same seeds many times, so they
-    share one of these. The seed validation tests use the real player.
+    script. Route, UI, and loader tests load the same campaigns many
+    times, so they share one of these. Tests of validation itself use the
+    real player.
     """
 
     def __init__(self) -> None:
@@ -253,6 +254,12 @@ def browser(request: pytest.FixtureRequest) -> Iterator[webdriver.Chrome]:
         "--window-size=1280,800",
     ):
         options.add_argument(argument)
+    # Chrome checks submitted passwords against known breaches. A match
+    # (for example "Starter" with the tests' password) raises a warning
+    # that swallows every later click.
+    options.add_experimental_option(
+        "prefs", {"profile.password_manager_leak_detection": False}
+    )
     options.set_capability("goog:loggingPrefs", {"performance": "ALL"})
     driver = webdriver.Chrome(options=options)
     yield driver

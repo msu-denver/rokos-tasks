@@ -1,0 +1,69 @@
+{#
+File: leaderboard.html
+Description: The public leaderboard (US9): the top won runs overall and
+    for each difficulty tier, with the run a player just won marked or
+    shown under the table.
+Author(s): Richard Hall
+#}
+{% extends "base.html" %}
+
+{% block title %}Leaderboard - Roko's Tasks{% endblock %}
+
+{% macro score_table(table, heading_id) %}
+  {% if table.entries %}
+    <div class="leaderboard-scroll" data-testid="leaderboard-scroll" role="region" aria-labelledby="{{ heading_id }}" tabindex="0">
+      <table class="leaderboard-table">
+        <thead>
+          <tr>
+            <th scope="col">Rank</th>
+            <th scope="col">Player</th>
+            <th scope="col">Score</th>
+            <th scope="col">Tier</th>
+            <th scope="col">Date</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for entry in table.entries %}
+            <tr{% if entry.mine %} class="leaderboard-row--mine" aria-current="true"{% endif %} data-testid="leaderboard-row">
+              <td><span data-testid="leaderboard-rank">{{ entry.rank }}</span>{% if entry.mine %}<span class="visually-hidden"> Your run</span>{% endif %}</td>
+              <td class="leaderboard-player" data-testid="leaderboard-username">{{ entry.username }}</td>
+              <td data-testid="leaderboard-score">{{ entry.score }}</td>
+              <td data-testid="leaderboard-difficulty">
+                <span class="tier-badge tier-badge--{{ entry.difficulty.value }}">{{ entry.difficulty.label }}</span>
+              </td>
+              <td data-testid="leaderboard-date"><time datetime="{{ entry.finished_at.isoformat() }}">{{ entry.finished_at.strftime('%Y-%m-%d') }}</time></td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if table.your_score %}
+      <p class="leaderboard-your-score" data-testid="leaderboard-your-score">
+        <span>Your run</span>
+        <span data-testid="leaderboard-your-rank">#{{ table.your_score.rank }}</span>
+        <span data-testid="leaderboard-your-points">{{ table.your_score.score }}</span>
+      </p>
+    {% endif %}
+  {% else %}
+    <p class="leaderboard-empty" data-testid="leaderboard-empty">No one has survived the Overlord yet.</p>
+  {% endif %}
+{% endmacro %}
+
+{% block content %}
+<div class="floating-panel">
+  <h1 data-testid="leaderboard-title">Leaderboard</h1>
+  <section class="leaderboard-board" data-testid="leaderboard-overall">
+    <h2 id="leaderboard-overall-title">Overall</h2>
+    {{ score_table(overall, "leaderboard-overall-title") }}
+  </section>
+  <div class="leaderboard-tiers">
+    {% for table in tiers %}
+      {% set heading_id = "leaderboard-tier-" ~ table.difficulty.value ~ "-title" %}
+      <section class="leaderboard-board" data-testid="leaderboard-tier-{{ table.difficulty.value }}">
+        <h2 id="{{ heading_id }}">{{ table.difficulty.label }}</h2>
+        {{ score_table(table, heading_id) }}
+      </section>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}

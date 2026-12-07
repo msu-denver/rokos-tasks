@@ -1,7 +1,7 @@
 """
 File: game_run.py
 Description: SQLAlchemy model for a player's campaign run.
-Author(s): Tyler Black
+Author(s): Tyler Black, Richard Hall
 """
 
 from datetime import datetime
@@ -22,6 +22,12 @@ class GameRun(Base):
             name="ck_game_runs_status",
         ),
         Index("ix_game_runs_user_id_status", "user_id", "status"),
+        Index(
+            "ix_game_runs_status_difficulty_score",
+            "status",
+            "difficulty",
+            "score",
+        ),
         Index(
             "uq_game_runs_active_user",
             "user_id",

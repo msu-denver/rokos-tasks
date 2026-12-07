@@ -11,8 +11,9 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.support import expected_conditions
 from selenium.webdriver.support.ui import WebDriverWait
 
+pytestmark = pytest.mark.e2e
 
-@pytest.mark.e2e
+
 def test_login_logout_and_protected_page_flow(
     browser: webdriver.Chrome, live_server: str
 ) -> None:
@@ -112,7 +113,6 @@ def test_login_logout_and_protected_page_flow(
     assert login_flash.text == "Please log in to continue."
 
 
-@pytest.mark.e2e
 def test_login_invalid_credentials_shows_error(
     browser: webdriver.Chrome, live_server: str
 ) -> None:

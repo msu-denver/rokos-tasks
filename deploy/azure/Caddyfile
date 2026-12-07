@@ -1,0 +1,30 @@
+# File: Caddyfile
+# Description: HTTPS front door for the game VM. Caddy gets and renews the
+#     Let's Encrypt certificate for SITE_HOST, proxies to the web app, and
+#     writes the JSON access log the idle check reads. Cookie values are
+#     redacted in the log (Caddy's default); only their presence is used.
+# Author(s): Tyler Black
+
+{$SITE_HOST} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	reverse_proxy web:8000
+
+	log {
+		output file /var/log/caddy/access.log {
+			roll_size 5MiB
+			roll_keep 2
+			# Plain text, so the idle check can read a rolled file.
+			roll_uncompressed
+		}
+		format json
+	}
+}

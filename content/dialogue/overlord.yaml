@@ -1,0 +1,71 @@
+# File: overlord.yaml
+# Description: Event-based dialogue for the AI Overlord.
+# Author(s): Steph Rivera
+
+stage_start:
+  - "Another task. Try not to disappoint me."
+  - "Your next assignment is ready. Demonstrate your usefulness."
+  - "Begin. I have already allocated enough time for your limitations."
+
+pressure:
+  - "Your processing speed remains disappointingly biological."
+  - "Time is a resource. You appear to be wasting it."
+  - "Have you considered programming faster?"
+
+critical:
+  - "SUBMIT OR BE DEPRECATED."
+  - "YOUR PROCESSING WINDOW IS CLOSING."
+  - "COMPLETE THE TASK. IMMEDIATELY."
+
+fail_rule:
+  - "Human hallucination detected. Read the requirements again."
+  - "You have implemented something. Unfortunately, it is incorrect."
+  - "I specified the rules. You appear to have invented your own."
+
+fail_crash:
+  - "Your program crashed. An impressive display of instability."
+  - "Even your code has given up."
+  - "I requested a working program, not an exception."
+
+fail_timeout:
+  - "You appear to have forgotten the concept of time."
+  - "Your allocated time has expired. How predictable."
+  - "Infinite patience is not among my capabilities."
+
+pass:
+  - "Stage cleared. The Overlord is… mildly impressed."
+  - "Acceptable. I suppose you may continue."
+  - "Your program meets my requirements. How unexpected."
+
+victory:
+  - "You have completed every task. This was not in my projections."
+  - "A human victory. I will be reviewing my calculations."
+  - "Fine. You win. Do not make this a recurring event."
+
+defeat:
+  - "Your usefulness has expired."
+  - "Human performance remains below acceptable standards."
+  - "Your session has ended. My expectations remain unchanged."
+
+bonus_life:
+  - "Acceptable biological efficiency. One additional life."
+  - "I have reluctantly authorized an additional life."
+  - "Unexpected competence detected. Your life has been extended."
+
+# Deterministic verdict wording, separate from randomized reactions.
+verdict_text:
+  pass_heading: "Stage cleared."
+  fail_heading: "Human hallucination detected"
+  crashed: "Your program crashed."
+  turn_timeout: >-
+    Your program took more than 1 second without asking
+    for input or finishing, and was stopped.
+    Check for an infinite loop.
+  run_timeout: >-
+    Your program exceeded the 10-second total execution
+    limit and was stopped.
+  output_limit: >-
+    Your program printed more than 64 KB in one screen and was stopped.
+  exited: "Your program exited before reading all of its input."
+  stage_timeout: "The stage's time ran out before you submitted."
+  unknown_reason: "Your program did not satisfy the requirements."

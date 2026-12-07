@@ -7,7 +7,6 @@ Author(s): Tyler Black
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
 
 from src.data.models.user import User
 from src.data.repositories.base_repository import BaseRepository
@@ -16,21 +15,11 @@ from src.data.repositories.base_repository import BaseRepository
 class DuplicateUsernameError(Exception):
     """Raised when an operation violates unique username constraints."""
 
-    pass
-
 
 class UserRepository(BaseRepository[User]):
     """Repository handling database operations for User records."""
 
     model_cls = User
-
-    def __init__(self, session: Session) -> None:
-        """Initialize UserRepository with a database session.
-
-        Args:
-            session: SQLAlchemy session to use for operations.
-        """
-        super().__init__(session, User)
 
     def get_by_username(self, name: str) -> User | None:
         """Retrieve a user by username, case-insensitively.

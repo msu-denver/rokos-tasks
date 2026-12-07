@@ -1,16 +1,19 @@
 """
 File: game_service.py
 Description: Starts runs, applies stage verdicts, and exposes progress.
-Author(s): Tyler Black, Steph Rivera
+Author(s): Tyler Black, Steph Rivera, Cameron Greeson, Richard Hall
 """
 
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from src.business.campaign_selector import CampaignSelector
 from src.business.difficulty import Difficulty
+from src.business.feedback_policy import FeedbackPolicy
 from src.business.grading_service import (
+    FAIL,
+    STAGE_TIMEOUT_REASON,
     GradingService,
     RunFinishedError,
     Verdict,
@@ -21,6 +24,20 @@ from src.data.models.checkpoint import Checkpoint
 from src.data.models.game_run import GameRun
 from src.data.models.submission import Submission
 from src.data.repositories.run_repository import RunRepository
+
+AUTO_SUBMIT_GRACE = timedelta(seconds=5)
+
+# A submit that arrives too late fails without running the program.
+STAGE_TIMEOUT = Verdict(
+    passed=False,
+    heading=FAIL,
+    kind="stage_timeout",
+    reason=STAGE_TIMEOUT_REASON,
+    turn=0,
+    inputs=(),
+    last_screen=None,
+    traceback="",
+)
 
 
 @dataclass(frozen=True)
@@ -54,6 +71,7 @@ class StageView:
     prompt: str
     input_style: str
     checkpoint_code: str | None = None
+    deadline: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -75,12 +93,15 @@ class SubmitResult:
     run: RunState
     next_stage: StageView | None
     checkpoint_code: str | None
+    difficulty: Difficulty
+    deadline: datetime | None = None
 
     def to_dict(self) -> dict:
         """Return the response payload for a counted submission."""
         stage = self.next_stage
+        policy = FeedbackPolicy.for_tier(self.difficulty)
         return {
-            "verdict": self.verdict.to_dict(),
+            "verdict": policy.serialize(self.verdict),
             "run": asdict(self.run),
             "stage": {
                 "number": stage.number,
@@ -90,6 +111,9 @@ class SubmitResult:
             if stage is not None
             else None,
             "checkpoint": self.checkpoint_code,
+            "deadline": self.deadline.isoformat()
+            if self.deadline is not None
+            else None,
         }
 
 
@@ -109,6 +133,8 @@ class ResultView:
     status: str
     rows: tuple[ResultRow, ...]
     total: int
+    # The survival bonus inside ``total``; None unless the run was won.
+    bonus: int | None = None
 
 
 class GameService:
@@ -178,6 +204,12 @@ class GameService:
         """Return the player's in-progress run, if any."""
         return self._runs.active_for(user_id)
 
+    @staticmethod
+    def stage_deadline(run: GameRun) -> datetime:
+        """Return when the run's current stage runs out of time."""
+        minutes = Difficulty(run.difficulty).minutes_per_stage
+        return run.stage_started_at + timedelta(minutes=minutes)
+
     def get_stage_view(self, user_id: int, run_id: int) -> StageView | None:
         """Return the owned run's public stage, or None for a finished run."""
         run = self._owned_run(user_id, run_id)
@@ -185,8 +217,54 @@ class GameService:
             return None
         return self._stage_view(run, self._checkpoint_code(run))
 
+    def expire_overdue_stage(self, user_id: int, run_id: int) -> bool:
+        """Fail the current stage if its time ran out with no submit.
+
+        Applies at most once per deadline: the run is locked, and nothing
+        happens if another request already moved the stage on. It also
+        waits out the auto-submit grace, so an auto submit can still count.
+
+        Returns:
+            True if the stage timed out and a life was taken.
+
+        Raises:
+            RunNotFoundError: If the player does not own the run.
+        """
+        now = self._clock()
+        run = self._owned_run(user_id, run_id)
+        if run.status != "in_progress":
+            return False
+        if now <= self.stage_deadline(run) + AUTO_SUBMIT_GRACE:
+            return False
+        stage, started = run.current_stage, run.stage_started_at
+        try:
+            run = self._lock_snapshot(user_id, run_id, stage, started)
+        except StaleSubmitError:
+            # Another request already handled this deadline.
+            return False
+        submission = Submission(
+            run_id=run_id,
+            stage_number=stage,
+            code="",
+            passed=False,
+            failure_kind="stage_timeout",
+            seconds_remaining=0,
+            submitted_at=now,
+        )
+        self._apply_verdict(
+            run, submission, STAGE_TIMEOUT, Difficulty(run.difficulty)
+        )
+        self._runs.commit()
+        return True
+
     def submit_stage(
-        self, user_id: int, run_id: int, code: str, stage: int
+        self,
+        user_id: int,
+        run_id: int,
+        code: str,
+        stage: int,
+        *,
+        auto: bool = False,
     ) -> SubmitResult:
         """Grade and apply one attempt if the run still matches its snapshot.
 
@@ -195,6 +273,8 @@ class GameService:
             run_id: One of the player's runs.
             code: The program in the editor.
             stage: The stage the player's page shows.
+            auto: Whether the timer sent this at 00:00, which allows a
+                short grace period.
 
         Returns:
             The verdict and the run's state after applying it.
@@ -220,7 +300,12 @@ class GameService:
         seconds_remaining = ScoreCalculator.seconds_remaining(
             difficulty.minutes_per_stage * 60, started, arrived
         )
-        verdict = self._grading.grade(user_id, run_id, code)
+        deadline = self.stage_deadline(run)
+        grace = AUTO_SUBMIT_GRACE if auto else timedelta(0)
+        if arrived > deadline + grace:
+            verdict = STAGE_TIMEOUT
+        else:
+            verdict = self._grading.grade(user_id, run_id, code)
         run = self._lock_snapshot(user_id, run_id, stage, started)
         submission = Submission(
             run_id=run_id,
@@ -252,7 +337,12 @@ class GameService:
             )
             for sub in self._runs.passed_submissions(run)
         )
-        return ResultView(difficulty, run.status, rows, run.score)
+        bonus = (
+            ScoreCalculator.survival_bonus(run.lives)
+            if run.status == "won"
+            else None
+        )
+        return ResultView(difficulty, run.status, rows, run.score, bonus)
 
     def _owned_run(self, user_id: int, run_id: int) -> GameRun:
         run = self._runs.get_for_user(run_id, user_id)
@@ -295,6 +385,7 @@ class GameService:
             prompt=stage.prompt,
             input_style=stage.input_style,
             checkpoint_code=checkpoint_code,
+            deadline=self.stage_deadline(run),
         )
 
     def _checkpoint_code(self, run: GameRun) -> str | None:
@@ -329,7 +420,17 @@ class GameService:
         checkpoint_code = (
             self._checkpoint_code(run) if run.status == "in_progress" else None
         )
-        return SubmitResult(verdict, state, next_stage, checkpoint_code)
+        deadline = (
+            self.stage_deadline(run) if run.status == "in_progress" else None
+        )
+        return SubmitResult(
+            verdict=verdict,
+            run=state,
+            next_stage=next_stage,
+            checkpoint_code=checkpoint_code,
+            difficulty=difficulty,
+            deadline=deadline,
+        )
 
     def _apply_pass(
         self,
@@ -348,6 +449,7 @@ class GameService:
         )
         run.score += points
         if run.current_stage >= self._runs.stage_count(run):
+            run.score = ScoreCalculator.total(run.score, run.lives)
             run.status = "won"
             run.ended_at = applied
         else:
@@ -358,7 +460,7 @@ class GameService:
         run.lives -= 1
         if run.lives == 0:
             run.status = "lost"
-            run.score = 0
+            run.score = ScoreCalculator.total(run.score, run.lives)
             run.ended_at = applied
         else:
             run.stage_started_at = applied

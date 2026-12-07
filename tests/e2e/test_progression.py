@@ -4,7 +4,7 @@ Description: Selenium coverage for US7: a pass opens the next stage with
     the checkpoint code (or the player's saved draft), a fail costs a life
     and keeps the player's code in the editor, and a finished run shows
     the victory or game-over screen with its score breakdown.
-Author(s): Tyler Black
+Author(s): Tyler Black, Richard Hall
 """
 
 import json
@@ -12,39 +12,30 @@ from pathlib import Path
 
 import pytest
 from selenium import webdriver
-from selenium.common.exceptions import StaleElementReferenceException
-from selenium.webdriver.support import expected_conditions
 from selenium.webdriver.support.ui import WebDriverWait
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from src.data.models.game_run import GameRun
 from tests.conftest import requires_host_play
-from tests.e2e.support import selector, start_run, write_code
+from tests.e2e.support import (
+    PASS_LINES,
+    TRAFFIC,
+    VERDICT_SECONDS,
+    selector,
+    start_run,
+    submit,
+    wait_for_result,
+    write_code,
+)
+
+pytestmark = pytest.mark.e2e
 
 ROOT = Path(__file__).resolve().parents[2]
 SEEDS = ROOT / "content/campaigns/seed"
 PONG = json.loads((SEEDS / "medium/pong.json").read_text("utf-8"))
-TRAFFIC = json.loads(
-    (SEEDS / "beginner/traffic_light.json").read_text("utf-8")
-)
 PONG_STAGE_1 = PONG["stages"][0]["reference_program"]
 CRASH = "1 / 0\n"
-VERDICT_SECONDS = 10
-
-
-def _submit(browser: webdriver.Chrome) -> None:
-    """Click Submit and wait until the button is idle or the page reloads."""
-    button = browser.find_element(*selector("game-submit"))
-    button.click()
-
-    def idle(_driver: webdriver.Chrome) -> bool:
-        try:
-            return button.get_attribute("textContent") == "Submit"
-        except StaleElementReferenceException:
-            return True  # The run ended and the page reloaded.
-
-    WebDriverWait(browser, VERDICT_SECONDS).until(idle)
 
 
 def _editor_code(browser: webdriver.Chrome) -> str:
@@ -68,16 +59,7 @@ def _run_id(browser: webdriver.Chrome) -> int:
     return int(browser.current_url.rsplit("/", 1)[1])
 
 
-def _wait_for_result(browser: webdriver.Chrome) -> None:
-    WebDriverWait(browser, VERDICT_SECONDS).until(
-        expected_conditions.visibility_of_element_located(
-            selector("game-result")
-        )
-    )
-
-
 @requires_host_play
-@pytest.mark.e2e
 def test_pass_opens_the_next_stage_with_the_checkpoint(
     browser: webdriver.Chrome,
     live_server: str,
@@ -87,7 +69,7 @@ def test_pass_opens_the_next_stage_with_the_checkpoint(
     """US7 AC1: a pass shows stage 2 with the Stage 1 code, and scores."""
     ready = start_run(browser, live_server, db_session, "medium")
     write_code(browser, ready, PONG_STAGE_1)
-    _submit(browser)
+    submit(browser)
 
     assert _stage_label(browser) == "Medium, stage 2 of 3"
     assert browser.title.startswith("Stage 2")
@@ -95,7 +77,7 @@ def test_pass_opens_the_next_stage_with_the_checkpoint(
     assert prompt.startswith(PONG["stages"][1]["prompt"][:40])
     assert _editor_code(browser) == PONG_STAGE_1
     heading = browser.find_element(*selector("game-verdict-heading"))
-    assert heading.text == "PASS"
+    assert heading.text in PASS_LINES
     run = db_session.scalars(
         select(GameRun).where(GameRun.id == _run_id(browser))
     ).one()
@@ -108,7 +90,6 @@ def test_pass_opens_the_next_stage_with_the_checkpoint(
 
 
 @requires_host_play
-@pytest.mark.e2e
 def test_saved_draft_wins_over_the_checkpoint(
     browser: webdriver.Chrome,
     live_server: str,
@@ -124,7 +105,7 @@ def test_saved_draft_wins_over_the_checkpoint(
         draft,
     )
     write_code(browser, ready, PONG_STAGE_1)
-    _submit(browser)
+    submit(browser)
 
     assert _stage_label(browser) == "Medium, stage 2 of 3"
     assert _editor_code(browser) == draft
@@ -136,7 +117,6 @@ def test_saved_draft_wins_over_the_checkpoint(
 
 
 @requires_host_play
-@pytest.mark.e2e
 def test_fail_costs_a_life_and_keeps_the_code(
     browser: webdriver.Chrome,
     live_server: str,
@@ -146,9 +126,9 @@ def test_fail_costs_a_life_and_keeps_the_code(
     """US7 AC2 and AC6: a fail drops a life; the failed code stays put."""
     ready = start_run(browser, live_server, db_session, "medium")
     write_code(browser, ready, PONG_STAGE_1)
-    _submit(browser)
+    submit(browser)
     write_code(browser, ready, CRASH)
-    _submit(browser)
+    submit(browser)
 
     lives = browser.find_element(*selector("game-lives"))
     assert lives.get_attribute("aria-label") == "2 of 3 lives"
@@ -159,7 +139,6 @@ def test_fail_costs_a_life_and_keeps_the_code(
 
 
 @requires_host_play
-@pytest.mark.e2e
 def test_failed_code_survives_a_reload(
     browser: webdriver.Chrome,
     live_server: str,
@@ -169,26 +148,29 @@ def test_failed_code_survives_a_reload(
     """US7 AC6: the failed code stays the stage's draft after a reload."""
     ready = start_run(browser, live_server, db_session, "medium")
     write_code(browser, ready, CRASH)
-    _submit(browser)
+    submit(browser)
     assert _editor_code(browser) == CRASH
     browser.refresh()
     assert _editor_code(browser) == CRASH
 
 
 @requires_host_play
-@pytest.mark.e2e
 def test_clearing_the_last_stage_shows_victory(
     browser: webdriver.Chrome,
     live_server: str,
     db_session: Session,
     seeded_beginner: int,
 ) -> None:
-    """US7 AC3: the last pass shows Victory with one row per stage."""
+    """US7 AC3, US9 AC1: Victory shows each stage, the bonus, and total.
+
+    A Beginner win with no failed submit keeps all four lives, so the
+    survival bonus is 600 and the total is the stage points plus it.
+    """
     ready = start_run(browser, live_server, db_session, "beginner")
     for stage in TRAFFIC["stages"]:
         write_code(browser, ready, stage["reference_program"])
-        _submit(browser)
-    _wait_for_result(browser)
+        submit(browser)
+    wait_for_result(browser)
 
     heading = browser.find_element(*selector("game-result-heading"))
     assert heading.text == "Victory"
@@ -196,8 +178,11 @@ def test_clearing_the_last_stage_shows_victory(
     rows = breakdown.find_elements(*selector("game-result-row"))
     assert len(rows) == len(TRAFFIC["stages"])
     points = sum(int(row.text.split()[-1]) for row in rows)
+    assert points > 0
+    bonus = int(browser.find_element(*selector("game-result-bonus")).text)
+    assert bonus == 600
     total = browser.find_element(*selector("game-result-total"))
-    assert int(total.text) == points > 0
+    assert int(total.text) == points + bonus
     drafts = browser.execute_script(
         "return Object.keys(localStorage).filter("
         "(key) => key.startsWith(arguments[0]))",
@@ -207,7 +192,6 @@ def test_clearing_the_last_stage_shows_victory(
 
 
 @requires_host_play
-@pytest.mark.e2e
 def test_losing_every_life_shows_game_over(
     browser: webdriver.Chrome,
     live_server: str,
@@ -217,11 +201,11 @@ def test_losing_every_life_shows_game_over(
     """US7 AC3: at 0 lives the run ends on Game over with a 0 total."""
     ready = start_run(browser, live_server, db_session, "beginner")
     write_code(browser, ready, TRAFFIC["stages"][0]["reference_program"])
-    _submit(browser)
+    submit(browser)
     for _ in range(4):
         write_code(browser, ready, CRASH)
-        _submit(browser)
-    _wait_for_result(browser)
+        submit(browser)
+    wait_for_result(browser)
 
     heading = browser.find_element(*selector("game-result-heading"))
     assert heading.text == "Game over"
@@ -270,7 +254,6 @@ def _console_expanded(browser: webdriver.Chrome) -> str:
 
 
 @requires_host_play
-@pytest.mark.e2e
 def test_tab_left_behind_reloads_instead_of_spending_a_life(
     browser: webdriver.Chrome,
     live_server: str,
@@ -284,7 +267,7 @@ def test_tab_left_behind_reloads_instead_of_spending_a_life(
     browser.switch_to.new_window("tab")
     browser.get(play_url)
     write_code(browser, ready, PONG_STAGE_1)
-    _submit(browser)
+    submit(browser)
     assert _stage_label(browser) == "Medium, stage 2 of 3"
 
     browser.switch_to.window(old_tab)
@@ -298,7 +281,6 @@ def test_tab_left_behind_reloads_instead_of_spending_a_life(
 
 
 @requires_host_play
-@pytest.mark.e2e
 def test_old_page_reloads_instead_of_spending_a_life(
     browser: webdriver.Chrome,
     live_server: str,

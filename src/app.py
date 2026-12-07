@@ -11,16 +11,16 @@ from typing import Any
 from flask import Flask
 from flask_login import LoginManager
 from flask_wtf.csrf import CSRFProtect
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from src.business.service_factory import build_auth_service
-from src.data.database import db
+from src.data.database import DEFAULT_DATABASE_URL, db
+from src.presentation.admin_routes import admin_blueprint
 from src.presentation.auth_routes import auth_blueprint
 from src.presentation.game_routes import game_blueprint
+from src.presentation.leaderboard_routes import leaderboard_blueprint
 from src.presentation.main_routes import main_blueprint
 
-DEFAULT_DATABASE_URL = (
-    "postgresql+psycopg://rokos:rokos@localhost:5433/rokos_tasks"
-)
 MAX_REQUEST_BYTES = 1024 * 1024
 # The runner is only reachable from inside the Compose network.
 DEFAULT_RUNNER_URL = "http://runner:9000"
@@ -69,6 +69,12 @@ def create_app(config_overrides: dict[str, Any] | None = None) -> Flask:
     )
     app.config["SESSION_COOKIE_HTTPONLY"] = True
     app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+    if os.getenv("TRUST_PROXY_HEADERS") == "1":
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+    if os.getenv("SESSION_COOKIE_SECURE") == "1":
+        app.config.update(
+            SESSION_COOKIE_SECURE=True, REMEMBER_COOKIE_SECURE=True
+        )
     # The largest request is a Submit: 64 KB of code, JSON-escaped.
     app.config["MAX_CONTENT_LENGTH"] = MAX_REQUEST_BYTES
 
@@ -100,7 +106,9 @@ def create_app(config_overrides: dict[str, Any] | None = None) -> Flask:
 
     app.register_blueprint(main_blueprint)
     app.register_blueprint(auth_blueprint)
+    app.register_blueprint(admin_blueprint)
     app.register_blueprint(game_blueprint)
+    app.register_blueprint(leaderboard_blueprint)
     return app
 
 

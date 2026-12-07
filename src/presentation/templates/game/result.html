@@ -1,15 +1,27 @@
 {#
 File: result.html
 Description: The victory or game-over screen for a finished run (US7):
-    the points from each cleared stage and the run's total score.
-Author(s): Tyler Black
+    the points from each cleared stage, a win's survival bonus (US9),
+    and the run's total score.
+Author(s): Tyler Black, Richard Hall, Steph Rivera
 #}
 <section class="floating-panel floating-panel--form game-result" data-testid="game-result"
          aria-labelledby="game-result-heading">
-  {# Placeholder headings until US10 gives the Overlord's lines. #}
   <h1 id="game-result-heading" data-testid="game-result-heading">
     {%- if result.status == "won" %}Victory{% else %}Game over{% endif -%}
   </h1>
+  <ol class="overlord-dialog"
+      data-testid="game-dialog"
+      role="log"
+      aria-label="Overlord dialog">
+    {% for line in overlord_lines %}
+      <li data-testid="game-dialog-line">{{ line }}</li>
+    {% endfor %}
+  </ol>
+  {% if result.status == "lost" %}
+    {% include "game/verdict.html" %}
+    <script type="module" src="{{ url_for('static', filename='js/submit.js') }}"></script>
+  {% endif %}
   <dl class="game-result-breakdown" data-testid="game-result-breakdown">
     {% for row in result.rows %}
       <div class="game-result-row" data-testid="game-result-row">
@@ -17,6 +29,12 @@ Author(s): Tyler Black
         <dd>{{ row.points }}</dd>
       </div>
     {% endfor %}
+    {% if result.bonus is not none %}
+      <div class="game-result-row" data-testid="game-result-bonus-row">
+        <dt>Survival bonus</dt>
+        <dd data-testid="game-result-bonus">{{ result.bonus }}</dd>
+      </div>
+    {% endif %}
   </dl>
   <dl class="game-result-score">
     <div class="game-result-row">
@@ -26,5 +44,8 @@ Author(s): Tyler Black
   </dl>
   <div class="confirm-actions">
     <a class="btn btn-primary" href="{{ url_for('game.start') }}" data-testid="game-result-start">Start a run</a>
+    {% if result.status == "won" %}
+      <a class="btn btn-secondary" href="{{ url_for('leaderboard.leaderboard', run=run_id) }}" data-testid="game-result-leaderboard">Leaderboard</a>
+    {% endif %}
   </div>
 </section>

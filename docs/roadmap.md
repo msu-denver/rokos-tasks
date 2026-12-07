@@ -97,7 +97,7 @@ Judge0's sandbox needs privileged containers and has historically required cgrou
 
 * Separate container on an **internal-only Docker network** (no internet), reachable only by the web app; **no secrets in its environment**.
 * Each submission runs the player's program once as `python -I main.py` as an **unprivileged user** in a fresh temp directory, in its own process group (killed afterward), driven by the stage's check script.
-* `setrlimit` caps on CPU seconds, memory, file size, and process count; a wall-clock timeout per tick (~1 s) and per run (~10 s); output capped at 64 KB.
+* `setrlimit` caps on CPU seconds, memory, file size, and process count; a wall-clock timeout per turn (~1 s) and per run (~10 s); output capped at 64 KB.
 * Read-only root filesystem, `tmpfs` scratch, all capabilities dropped, `no-new-privileges`, PID limit.
 * Verified by a **hostile-code test suite** (infinite loop, fork bomb, memory bomb, network access, file writes, env-var reads, huge output).
 
@@ -290,7 +290,7 @@ Author(s): Jane Doe, John Smith
 
 | Kind | Target | Why it fits |
 | :--- | :--- | :--- |
-| **White-box** | `GradingService` verdict logic | Tests are designed from the code's branches: pass, broken rule, crash with traceback, per-tick timeout, whole-run timeout, broken check script, runner unavailable, first-failure stop — aiming for 100% branch coverage of that module |
+| **White-box** | `GradingService` verdict logic | Tests are designed from the code's branches: pass, broken rule, crash with traceback, per-turn timeout, whole-run timeout, broken check script, runner unavailable, first-failure stop — aiming for 100% branch coverage of that module |
 | **Black-box** | `ScoreCalculator` | Tests are derived only from the scoring rules in game-design.md §3.3 using equivalence classes and boundary values (0 seconds left, 0 lives, failed campaign, each multiplier) without looking at the implementation |
 
 * Mark them with pytest markers (`@pytest.mark.whitebox`, `@pytest.mark.blackbox`) and a docstring stating **purpose, functionality tested, and expected outcome**.
@@ -448,7 +448,7 @@ GitHub Projects with columns **To Do → In Progress → In Review → Done** (c
 **The canonical user stories live in [README.md → User Stories](../README.md#user-stories)**, in the course template format (US1–US17, "As a… I want… so that I can…", Given/When/Then acceptance criteria). They are kept only there so they can't drift out of sync.
 
 * **Required:** US1–US11. The game needs the Overlord to write campaigns (US11) and to play the player's program to grade it (US6). Every required story must ship, since each unfinished one costs −5.
-* **Optional:** US12–US15, worth +1 each (max 5). US16 (Contest a Verdict) was removed (#25). US17 (Playable Finale) was merged into US5, since every program is now a playable loop (#13).
+* **Optional:** US12–US15, worth +1 each (max 5). US16 (Contest a Verdict) was removed (#25). US17 (Playable Finale) was merged into US5, since Run lets the player play their program at any stage (#13).
 * **Developer tasks are not user stories.** Infrastructure work (runner container, grading harness, campaign schema and validator, seed campaigns, LLM client and budget cap) is tracked as GitHub Issues under the story it enables, for example `US6: Build sandbox runner container`, `US6: Write the Pong seed campaign and its check scripts`, `US11: Add LLM budget ledger and cap`. Environment setup is Sprint 0 work.
 
 ---
@@ -461,7 +461,6 @@ GitHub Projects with columns **To Do → In Progress → In Review → Done** (c
 * **Totals:** 58 required points, 10 optional points, 68 in the backlog.
 * **Rank adjustments (allowed by the template):**
   * **Dependencies:** US6 ranks above higher-scoring stories because US7–US11 depend on it. US7 ranks above US8 and US10 because more stories depend on it.
-  * **Team decision:** US11 ranks right after US7 despite a low score, because the game depends on generated campaigns (#13). US13 leads the optional stories.
 * **Re-sized for #13:** US5 5 → 8 (it now runs the program as a live loop in the browser, absorbing US17), US6 8 → 13 (check scripts that play the program, instead of comparing one output), US11 8 → 13 (it also generates and validates check scripts) and became Required.
 * **Changing a story's value or points:** update the README table, re-check ranks and the sprint plan, and record why in the next sprint planning notes.
 
@@ -479,13 +478,13 @@ The diagram lives in the README: [Dependency Diagram](../README.md#dependency-di
 | --- | --- | :---: | :---: |
 | Sprint 1 (11/18–11/22) | US1 → US2 → US3 → US4 (US5 carried over) | 10 | 58 |
 | Sprint 2 (11/23–11/29) | US5 → US6 → US7 | 26 | 32 |
-| Sprint 3 (11/30–12/6) | US11 → US8 → US10 → US9 | 22 | 10 |
+| Sprint 3 (11/30–12/6) | US8 → US9 → US10 → US11 | 22 | 10 |
 
-* **Capacity target is 18 points per week.** Sprint 1 planned 18 and finished 10 (US1–US4); US5 carried over into Sprint 2. Per-ticket breakdown: [scrum/capacity.md](../scrum/capacity.md).
+* **Capacity target is 18 points per week.** Sprint 1 planned 18 and finished 10 (US1–US4); US5 carried over into Sprint 2. Per-ticket breakdown: [scrum/SPRINT_PLANNING.md](../scrum/SPRINT_PLANNING.md).
 * **Sprint 2 is 8 points over capacity and Sprint 3 is 4 over.** The LLM owner starts US11 in Sprint 2 in `fake`/`replay` mode (prompts, schema, validator) so Sprint 3 only has wiring and live tuning left. If Sprint 3 still runs short, cut polish from US10 before cutting any story.
 * **Due 12/6.** Sprint 1 is short (11/18–11/22), and Thanksgiving (11/26) falls in Sprint 2.
 * **Sprint 3 feature freeze: Thursday 12/3.** 12/4–12/5 is for game balancing (timers, lives, campaign difficulty), bug fixes, final coverage report, README, and the final progress report. Tag `v3` by 12/5 and submit 12/6.
-* **Stretch order** if a sprint finishes early: US13, US12, US15, US14.
+* **Stretch order** if a sprint finishes early: US12, US15, US13, US14.
 
 ### 13.1 Sprint Goals
 * **Sprint 1:** a player can register, log in, start a run, see a stage, and play their own program in the browser.
@@ -496,7 +495,7 @@ The diagram lives in the README: [Dependency Diagram](../README.md#dependency-di
 * **Sprint 1:** each story depends on the one before it, so they're ordered to finish in sequence.
 * **Sprint 2:** US5 and US6 depend on US4 (done in Sprint 1); US7 depends on US6, which comes first.
 * **Sprint 3:** US11 depends on US6 and US3; US8 and US9 depend on US7 (all done earlier); US10 depends on US8, which comes first in the sprint.
-* **Not planned (10 points):** US13, US12, US15, US14, pulled in that order if a sprint finishes early.
+* **Not planned (10 points):** US12, US15, US13, US14, pulled in that order if a sprint finishes early.
 
 ---
 

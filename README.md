@@ -1,43 +1,89 @@
 # Roko's Tasks
 
+> **Play it live: <https://msu-denver.github.io/rokos-tasks/>**
+>
+> The Overlord's campaigns are written by a real LLM, and every API call
+> costs real money, so the hosted game has a **daily spending cap**. Once
+> it's reached, no new campaigns are generated until the cap resets at
+> midnight UTC. You can still play the campaigns already in the pool. The
+> server sleeps when no one is playing, so the first visit can take about
+> a minute to wake it.
+
 A comedic coding game: an AI Overlord gives timed feature requests, and you write the Python.
 
 *MSU Denver · CS 3250 · Fall 2026 · Project 3*
 
 | Team member | Scrum role |
 | --- | --- |
-| _TBD_ | Product Owner |
-| _TBD_ | Scrum Master |
-| _TBD_ | Developer |
-| _TBD_ | Developer |
+| Richard Nash Hall | Product Owner |
+| Riley Drenth | Scrum Master |
+| Stephanie Rivera-Martinez | Developer |
+| Cameron Greeson | Developer |
+| Tyler Black | Developer |
 
-**Jump to:** [Run](#run-it) · [Test](#test-it) · [Rules](#rules) · [Docs](#docs) · [Course deliverables](#course-deliverables)
+**Jump to:** [Run](#run-it) · [Docker cheatsheet](#docker-cheatsheet) · [Test](#test-it) · [Rules](#rules) · [Docs](#docs) · [Course deliverables](#course-deliverables)
 
 ## Run It
 
-Use Docker for the full stack, or Python 3.13 with Docker for PostgreSQL.
-Chrome is needed for the Selenium tests.
+### With Docker (recommended)
 
-**With Docker:**
+Everything runs in containers: the website (`web`), PostgreSQL (`db`), and
+the grading sandbox (`runner`). No Azure key is needed.
+
+**First time:**
 
 ```bash
+git clone https://github.com/msu-denver/rokos-tasks.git
+cd rokos-tasks
 cp .env.example .env
-make up                       # http://localhost:8000
+docker compose up --build     # or: make up
 ```
 
-**Or locally:**
+**Every other time:** `docker compose up`
+
+Open <http://localhost:8000> and register an account. When it starts, the
+`web` container applies the database migrations and loads the seed campaigns
+(Beginner, Easy, and Medium), so there are no demo accounts to look up. To
+start again from an empty database, run `docker compose down -v` and then
+`docker compose up --build`.
+
+### Locally (Flask on your machine, PostgreSQL in Docker)
+
+Python 3.13. Chrome is needed for the Selenium tests.
 
 ```bash
 python3.13 -m venv .venv      # or: uv venv --python 3.13 .venv
 source .venv/bin/activate
 make setup                    # install pinned dependencies
-make db                       # start PostgreSQL
+make db                       # start PostgreSQL (port 5433)
 make migrate                  # create/update tables
-make seed                     # load Beginner and Easy campaigns
+make seed                     # load the Beginner, Easy, and Medium campaigns
 make dev                      # http://localhost:8001 (starts db + runner)
 ```
 
-Full stack in Docker (web + db): see [Deployment](#deployment).
+**On Windows (PowerShell):** `source`, `&&`, and `make` don't work there. Use
+`py -3.13 -m venv .venv`, then `.\.venv\Scripts\Activate.ps1`, and run the
+commands each `make` target runs (listed in the [Makefile](Makefile)), one per
+line. Before `docker compose up`, run `git config core.autocrlf input` once;
+otherwise Git checks out `docker/entrypoint.sh` with Windows line endings and
+the `web` container exits with `entrypoint.sh: no such file or directory`.
+
+## Docker Cheatsheet
+
+| Task | Command |
+| --- | --- |
+| Start and show live logs (Ctrl+C stops everything) | `docker compose up --build` |
+| Start in the background | `docker compose up -d --build` |
+| Rebuild only the website after a code change | `docker compose up -d --build web` |
+| See what's running and whether it's healthy | `docker compose ps` |
+| Follow the logs (all services, or just one) | `docker compose logs -f` · `docker compose logs -f web` |
+| Stop everything | `make down` (or `docker compose --profile dev down`) |
+| Stop and delete the database (fresh start) | `docker compose --profile dev down -v` |
+| Shell inside the website container | `docker compose exec web bash` |
+| PostgreSQL console | `docker compose exec db psql -U rokos -d rokos_tasks` |
+
+After a rebuild, reload the page with Ctrl+Shift+R so the browser doesn't keep
+old JavaScript.
 
 ## Test It
 
@@ -50,6 +96,14 @@ Full stack in Docker (web + db): see [Deployment](#deployment).
 | `pytest -m e2e` | Selenium tests only |
 | `pytest -m "not e2e"` | Everything except Selenium (faster) |
 
+**If `make check` fails:**
+- **Style:** run `make fmt` (Ruff format plus safe lint fixes), then check again.
+- **A test:** rerun just that file, for example `pytest tests/unit/test_game_service.py -x`.
+- **Coverage under 90%:** run `make coverage` and open `htmlcov/index.html` to see the missed lines.
+
+CI runs the same checks as `make check`, split into parallel jobs, on every
+push and pull request to `dev` and `main`. See [Testing](#testing) for what each kind of test covers.
+
 ## Rules
 
 **Git**
@@ -60,12 +114,13 @@ Full stack in Docker (web + db): see [Deployment](#deployment).
 
 **Every PR**
 - `make check` passes, you've reviewed your own diff, and you used the PR template.
-- `## Manual Testing` has **one sentence + one screenshot**. Missing either = automatic reject (CI checks it).
+- `## Manual Testing` has **one sentence + one screenshot** (CI checks it).
 
 **Reviews**
-- Rate findings **HIGH / MED / LOW / NIT**. HIGH always blocks.
-- MED/LOW block only if they'd break upcoming work. Otherwise approve and open a `tech-debt` issue.
-- NIT never blocks. Raise everything in the first review.
+- Request changes **only when the code is broken**. For anything else, approve and open a `tech-debt` issue.
+- Rate findings **HIGH / MED / LOW / NIT**, and raise everything in the first review.
+- Every review has a `## Testing` section: one sentence on how you tested the code.
+- The reviewer merges after approving, once checks pass and every conversation is resolved.
 
 **Tickets:** every acceptance criterion is rated **[HIGH]** must, **[MED]** expected (explain any deviation), or **[LOW]** your call.
 
@@ -101,13 +156,13 @@ These are the sections the CS 3250 README template requires. Reasoning and detai
 
 ### Mission Statement
 
-Roko's Tasks flips AI-assisted coding on its head: a smug AI Overlord does the prompting, and you, the human, write the code. Our mission is to make practicing Python problem-solving under pressure fun, fair, and genuinely funny, for students and hobbyist programmers who want to sharpen their skills against the clock.
+Roko's Tasks flips AI-assisted coding on its head: a smug AI Overlord does the prompting, and you, the human, write the code. Our mission is to make practicing Python problem-solving under pressure fun, fair, and genuinely funny, for beginner and intermediate programmers who want to sharpen their skills against the clock.
 
 ### Product Vision
 
 The Overlord gives you incremental feature requests under a timer, and you build a small Python program (ASCII Pong, a Minesweeper board, a vending machine) stage by stage. To grade a stage, the Overlord plays your program: it presses keys, watches what your program draws, and checks that the rules of the stage hold. Pass and the next request arrives. Fail and you lose a life. Clear every stage to beat the Overlord and post your score.
 
-**Target audience:** CS students and hobbyist programmers who want timed Python practice that feels like a game.
+**Target audience:** beginner and intermediate programmers who want timed Python practice that feels like a game.
 
 ### Use Case Diagram
 
@@ -161,38 +216,18 @@ As a player, I want to read the Overlord's text prompt and write code in an edit
 
 As a player, I want to run my program in the browser as often as I like, and type to it or play it with my keyboard, so that I can see it working before the Overlord judges it.
 
-**Running a program**
-
-- Run executes a normal Python 3.13 script locally using Pyodide in a Web Worker.
-- Each stage declares its input style:
-  - `none`: Run displays output without accepting input.
-  - `lines`: Each `input()` waits for a line entered in the console.
-  - `keys`: Each `input()` receives buffered printable keys or an empty line at the turn rate.
-- Keyboard input is captured while the console has focus.
-- Run uses the existing console panel to display the latest screen.
-- Stop terminates local execution without affecting lives or score.
-- Submit remains responsible for server-side grading.
-
-**Implementation notes**
-
-- The automatic turn interval is 100 ms (a target of 10 turns per second), pending team confirmation.
-- Normal Run execution does not contact the application server. Pyodide is not equivalent to the server-side security sandbox and does not guarantee network isolation.
-- Browser output is limited to 10,000 UTF-16 code units, excluding the truncation notice.
-- Campaign generators must provide valid stage input metadata.
-- Migration `0007_stage_input_style` backfills known seed stages only. Other existing stages require explicit input-style metadata before migration.
-
 **Acceptance Criteria**
 
-1. **[HIGH]** Run executes ordinary Python scripts in the browser, displays their output, and costs no lives.
-2. **[HIGH]** Lines stages accept input when the player presses Enter.
-3. **[HIGH]** Keys stages advance automatically and receive buffered keyboard input or an empty line.
-4. **[HIGH]** Programs can finish normally, be stopped, and be run again.
-5. **[HIGH]** Program crashes display tracebacks without internal execution frames.
-6. **[HIGH]** Programs exceeding one second of execution between input requests or completion are stopped, with a friendly timeout message and recovery.
-7. **[HIGH, proposed]** Run sends no requests to the application server.
-8. **[MED]** Run and Submit use consistent input semantics, including the 64-character keys limit.
-9. **[MED, proposed]** Run is disabled and displays a loading message until Python is ready.
-10. **[LOW, proposed]** Keys stages use a fixed turn rate, currently implemented at 10 turns per second, and display the latest screen.
+1. **Given that** there is code in the editor, **when** I click Run, **then** my program runs in the browser like `python main.py`, everything it prints appears in the console panel, and I lose no lives.
+2. **Given that** the stage reads typed lines, **when** my program calls `input()`, **then** the console waits for me to type a line and press Enter, and my program continues with that line.
+3. **Given that** the stage is a real-time game, **when** my program calls `input()`, **then** it gets the keys I pressed since its last call (or an empty line) at the turn rate, and the console shows its latest screen. A Pong program is playable this way.
+4. **Given that** my program exits, **when** it finishes, **then** the run ends normally, and I can run it again right away. Stop ends a run at any time.
+5. **Given that** my program crashes, **when** the error happens, **then** it stops and I see the traceback, with frames from our own code hidden.
+6. **Given that** my program goes more than 1 second without asking for input or finishing, **when** that happens, **then** it is stopped, I see a friendly timeout message, and the next run works.
+7. **(proposed) Given that** I click Run, **when** it runs, **then** no request is sent to our server.
+8. **[MED] Given** the same program and the same input, **when** I Run it and when the Overlord plays it on Submit, **then** it gets input the same way (same input style, and the same 64-character cap on a `keys` line), so a program that works in Run behaves the same on Submit.
+9. **[MED] (proposed) Given that** Python is still loading, **when** the page opens, **then** the Run button is disabled and shows "Loading Python…" until it's ready.
+10. **[LOW] (proposed)** The turn rate for `keys` stages (currently 10 per second) and how the latest screen is drawn are the implementer's call.
 
 ### US6: The Overlord Plays My Program
 
@@ -200,7 +235,7 @@ As a player, I want the Overlord to play my program and check it against the sta
 
 **Acceptance Criteria**
 
-1. **Given that** there is code in the editor, **when** I click Submit, **then** my program runs in the server sandbox, the stage's check script plays it (sending keys and reading frames, never reading my code), and I receive a pass or fail verdict within about 10 seconds.
+1. **Given that** there is code in the editor, **when** I click Submit, **then** my program runs in the server sandbox, the stage's check script plays it (reading the screens it prints and typing input when the stage uses input, never reading my code), and I receive a pass or fail verdict within about 10 seconds.
 2. **Given that** my program breaks a rule of the stage, crashes, or times out, **when** grading finishes, **then** the verdict is fail and names what went wrong (the broken rule, the error, or the timeout).
 3. **Given that** two programs follow the stage's rules but differ in details the rules don't fix (speed, starting position, a random serve), **when** each is submitted, **then** both pass.
 
@@ -213,7 +248,7 @@ As a player, I want passing to unlock the next stage and failing to cost a life 
 1. **Given that** I pass a stage, **when** the verdict appears, **then** my code is saved as a checkpoint, I earn stage points, and the next stage opens with my code preloaded.
 2. **Given that** I fail a submission, **when** the verdict appears, **then** I lose one life.
 3. **Given that** I clear the final stage or reach 0 lives, **when** the verdict appears, **then** I see a victory or game-over screen with my score breakdown.
-4. **[LOW] Given that** I fail a submission, **when** the verdict appears, **then** the stage timer resets and my editor goes back to my last checkpoint code. The implementer may choose different behavior.
+4. **[LOW] Given that** I fail a submission, **when** the verdict appears, **then** the stage timer resets and my code stays in the editor so I can fix it.
 
 ### US8: Stage Timer
 
@@ -240,7 +275,7 @@ As a player, I want the AI Overlord to react to what happens and show me why I f
 **Acceptance Criteria**
 
 1. **Given that** a game event occurs (stage start, under 60 seconds left, fail, pass, victory, defeat), **when** it happens, **then** the Overlord adds a matching line from the dialogue file to its scrolling feed and does not repeat the line it just used.
-2. **Given that** I fail a stage on Beginner, Easy, or Medium, **when** the verdict appears, **then** I see the rule I broke, the tick it broke on, the keys the Overlord had pressed, and the frame my program printed. On Hard and above I see only the rule, plus the traceback if my code crashed.
+2. **Given that** I fail a stage on Beginner, Easy, or Medium, **when** the verdict appears, **then** I see the rule I broke, the turn it broke on, the input the Overlord had given my program, and the last screen my program printed. On Hard and above I see only the rule, plus the traceback if my code crashed.
 3. **Given that** the stage timer runs down, **when** it crosses the pressure and critical thresholds, **then** the Overlord's messages and the screen escalate in tone and color, starting sooner on harder tiers ([design.md §6](docs/design.md#6-overlord-feed-and-escalation)).
 
 ### US11: AI-Generated Campaigns
@@ -293,7 +328,7 @@ Removed by team decision (#25). Failure feedback (US10) and campaign validation 
 
 ### US17: Playable Finale (Merged into US5)
 
-Every program is now a playable loop, and US5 lets the player play it at any stage, so this story no longer exists on its own.
+US5 lets the player run and play their program at any stage, including a finished game like Pong, so this story no longer exists on its own.
 
 ## Product Backlog
 
@@ -308,18 +343,18 @@ User value: 3 = high, 2 = medium, 1 = low. Story points: Fibonacci. Priority sco
 | US5 | 5 | 3 | 8 | 0.38 | US4 | Required |
 | US6 | 6 † | 3 | 13 | 0.23 | US4 | Required |
 | US7 | 7 † | 3 | 5 | 0.60 | US6 | Required |
-| US11 | 8 ‡ | 3 | 13 | 0.23 | US3, US6 | Required |
-| US8 | 9 | 2 | 3 | 0.67 | US6, US7 | Required |
+| US8 | 8 | 2 | 3 | 0.67 | US6, US7 | Required |
+| US9 | 9 | 2 | 3 | 0.67 | US7 | Required |
 | US10 | 10 | 2 | 3 | 0.67 | US6, US7, US8 | Required |
-| US9 | 11 † | 2 | 3 | 0.67 | US7 | Required |
-| US13 | 12 ‡ | 1 | 2 | 0.50 | US7, US8 | Optional |
-| US12 | 13 | 2 | 3 | 0.67 | US10 | Optional |
-| US15 | 14 | 2 | 3 | 0.67 | US5, US6 | Optional |
+| US11 | 11 | 3 | 13 | 0.23 | US3, US6 | Required |
+| US12 | 12 | 2 | 3 | 0.67 | US10 | Optional |
+| US15 | 13 | 2 | 3 | 0.67 | US5, US6 | Optional |
+| US13 | 14 | 1 | 2 | 0.50 | US7, US8 | Optional |
 | US14 | 15 | 1 | 2 | 0.50 | US9 | Optional |
 
 **Totals:** 58 required points, 10 optional points, 68 points in the backlog.
 
-† Ranked earlier because of dependencies. ‡ Ranked by team decision. Reasons: [roadmap §12](docs/roadmap.md#12-product-backlog).
+Required stories rank above optional ones, and within each group stories are ranked by priority score. † Ranked earlier because later stories depend on it. How the backlog changed since Sprint 0: [scrum/SPRINT_PLANNING.md](scrum/SPRINT_PLANNING.md).
 
 ### Dependency Diagram
 
@@ -356,19 +391,18 @@ flowchart TD
 ```
 Team capacity (story points per sprint): 18
 
-Justification: Sprint 1 planned 18 points and finished 10 (US1–US4).
-US5 carried over into Sprint 2. 18 stays the target for now.
-Thanksgiving (11/26) falls in Sprint 2.
+Justification: five team members with full course loads (other class
+projects, exams, and Thanksgiving in Sprint 2), and a short five-day Sprint 1.
 ```
 
 | Sprint | User stories (in order) | Story points planned | Points remaining after sprint | Dependencies checked (Y/N) |
 | --- | --- | :---: | :---: | :---: |
-| Sprint 1 (11/18–11/22) | US1, US2, US3, US4 (US5 carried over) | 10 | 58 | Y |
-| Sprint 2 (11/23–11/29) | US5, US6, US7 | 26 | 32 | Y |
-| Sprint 3 (11/30–12/6) | US11, US8, US10, US9 | 22 | 10 | Y |
+| Sprint 1 (11/18–11/22) | US1, US2, US3, US4, US5 | 18 | 50 | Y |
+| Sprint 2 (11/23–11/29) | US6, US7 | 18 | 32 | Y |
+| Sprint 3 (11/30–12/6) | US8, US9, US10, US11 | 22 | 10 | Y |
 | **Total** | **11 stories (all required)** | **58** | **10** | **Y** |
 
-Sprint 2 is 8 points over capacity and Sprint 3 is 4 over. Per-ticket breakdown: [scrum/capacity.md](scrum/capacity.md).
+Sprint 3 is planned 4 points over capacity. The 58 required points can't fit in three sprints of 18, and every required story had to be planned, so the overflow went into the last sprint. Points remaining count the whole 68-point backlog, optional stories included. The original Sprint 0 plan, the Sprint 2 re-plan, and what each sprint actually finished: [scrum/SPRINT_PLANNING.md](scrum/SPRINT_PLANNING.md).
 
 Sprint goals, dependency checks, and stretch order: [roadmap §13](docs/roadmap.md#13-sprint-plan).
 
@@ -388,36 +422,110 @@ Source: [uml/class.wsd](uml/class.wsd). Class responsibilities: [roadmap §14.3]
 
 ## Development Process
 
-- **Board:** GitHub Projects (To Do → In Progress → In Review → Done): _TBD (board link)_
 - **Branches and PRs:** see [Rules](#rules). Each sprint ends with a tagged release on `main`.
-- **Scrum notes:** `scrum/sprint_N/`: planning, daily scrums, review, retrospective, board screenshot.
+
+### Scrum Documents
+
+| Document | What it shows | Where |
+| --- | --- | --- |
+| Product backlog and release plan | Scored stories, capacity, and the sprint plan | [Product Backlog](#product-backlog), [Sprint Planning](#sprint-planning) |
+| Sprint planning | Product goal, original stories and backlog, the Sprint 2 re-plan, each sprint's planning meeting, planned vs. actual | [scrum/SPRINT_PLANNING.md](scrum/SPRINT_PLANNING.md) |
+| Daily standups | Asynchronous Discord standup logs, by sprint | [scrum/DAILY_STANDUPS.md](scrum/DAILY_STANDUPS.md) |
+| Creative section | UI, story, and Overlord design decisions, by sprint | [scrum/CREATIVE_SECTION.md](scrum/CREATIVE_SECTION.md) |
+| Reviews and retrospectives | Work finished in each sprint, and what the team changed after it | [scrum/REVIEWS_AND_RETROSPECTIVES.md](scrum/REVIEWS_AND_RETROSPECTIVES.md) |
+| Story issues | Each story's acceptance criteria and tasks, as posted to GitHub | [GitHub issues labeled `story`](https://github.com/msu-denver/rokos-tasks/issues?q=label%3Astory) |
+| Board | To Do → In Progress → In Review → Done (GitHub Projects) | Screenshots at the end of each sprint: [Sprint 1](scrum/project_board/sprint1_kanban_2026-11-21.png), [Sprint 2](scrum/project_board/sprint2_kanban_2026-11-28.png), [Sprint 3](scrum/project_board/sprint3_kanban_2026-12-05.png) |
+| Burndown chart | Remaining story points by date | [Burndown Chart](#burndown-chart) |
+| UML | Use case, class, and US6 sequence diagrams | [uml/](uml/) |
+| Manual testing | One sentence and one screenshot in every PR, and a Testing line in every review | Each PR's `## Manual Testing` section |
 
 ### Burndown Chart
 
-Remaining story points by date, with ideal and actual lines. Generated from `scrum/burndown.csv`.
-
-<!-- Uncomment once the first chart has been generated:
-![Burndown chart](pics/burndown.png)
--->
-_Added after the first Sprint 1 daily scrum._
+![Burndown chart](scrum/burndown.png)
 
 ## Testing
 
+Every change passes the same gates:
+
+- **`make check` before every PR:** Ruff lint and format, pycodestyle, the file-header check, seed-campaign validation, and the full test suite under coverage (fails below 90%). Tests always run with `LLM_MODE=fake`.
+- **GitHub Actions CI:** Every push and non-draft pull request to `dev` or `main` runs the same checks as `make check` on Linux using parallel jobs. Coverage results are combined to enforce the 90% minimum threshold. CI also builds the Docker images and generates the HTML coverage report.
+- **Unit tests** (`tests/unit/`): services and helpers in isolation, with fakes in place of the database and the runner.
+- **Integration tests on PostgreSQL** (`tests/integration/`): routes and repositories against a real PostgreSQL test database (`rokos_test`), including the row locks that keep concurrent submits and run starts safe.
+- **Sandbox tests** (`tests/runner/`): hostile programs (fork bombs, memory bombs, network access, reading secrets) against the real runner container.
+- **Selenium end-to-end tests** (`tests/e2e/`): headless Chrome plays the game like a player would (table below).
+- **Manual testing in every PR:** the author's one-sentence `## Manual Testing` and screenshot. The reviewer pulls the branch, tries it, and adds a one-line `## Testing` section to the review.
+
+
+### Selenium Coverage
+
+| Story | Test file | What it checks |
+| --- | --- | --- |
+| US1, US2 | `test_register.py`, `test_login_logout.py` | Registration, duplicate-name errors, logging in and out, and protected pages |
+| US3, US4 | `test_start_run.py` | Difficulty selection, confirmation before replacing a run, empty editor, saved drafts, and editor functionality |
+| US5 | `test_run.py` | Browser-based Python execution, typed input, keyboard controls, Pong board rendering, timeouts, tracebacks, Stop, and Run/Submit consistency |
+| US6 | `test_submit.py` | Successful submissions, failed submissions, rule violations, and Submit controls |
+| US7 | `test_progression.py` | Stage progression, checkpoints, life deductions, victory, and game over |
+| US8 | `test_timer.py` | Countdown persistence, stage bar depletion, expired stages, life deductions, and automatic submission |
+| US9 | `test_leaderboard.py` | Public leaderboard access, empty state, navigation, ranking, player highlighting, and responsive layout |
+| US10 | `test_dialogue.py` | Overlord reactions to failures, stage progression, program crashes, and defeat |
+| US11 | `test_start_run.py` | Starting and opening a generated campaign through the application |
+| — | `test_console.py`, `test_home_page.py` | Resizable console and home page functionality |
+
+Tests that run programs on the host need Linux or macOS, so they are skipped on Windows; CI runs them.
+
+
+### Manual Testing Results
+
+Manual testing supplemented automated testing throughout development. Developers and peer reviewers verified application functionality and documented their results in GitHub pull requests.
+
+See the [Manual Testing Report](scrum/manual-testing.md) for detailed testing procedures, dates, testers, expected and actual outcomes, pass/fail results, comments, and supporting screenshots.
+
 ### White-Box Test: Grading Verdict Logic
 
-- **Tests:** `GradingService` verdict logic, designed from its branches (pass, broken rule, crash with traceback, per-tick timeout, whole-run timeout, broken check script, runner unavailable, stop at first failure).
-- **Location:** `tests/unit/test_grading_service.py` (`@pytest.mark.whitebox`)
-- **Outcome:** _TBD_
+
+- **Purpose:** Verify the internal verdict and normalization logic used by `GradingService` to translate runner responses into feedback displayed to the player.
+- **Tests:** Successful verdicts, rule violations, failure reason mappings, fallback messages, traceback normalization, and safe defaults for missing response fields. Test cases were designed using knowledge of the internal implementation and its conditional branches.
+- **Location:** [`tests/unit/test_grading_service.py`](tests/unit/test_grading_service.py) — `test_verdict_and_normalization_logic` (`@pytest.mark.whitebox`).
+- **Outcome:** PASS (run 2026-12-05). All assertions passed in 0.02 seconds. The grading verdict and normalization logic produced the expected results for every scenario exercised by the test. No defects were identified within the tested scope.
+
 
 ### Black-Box Test: Score Calculation
 
-- **Tests:** `ScoreCalculator` against the [scoring rules](docs/game-design.md#33-deterministic-leaderboard-scoring) only, using equivalence classes and boundaries (0 or full time left, 0 lives, each multiplier, failed campaign = 0).
-- **Location:** `tests/unit/test_score_calculator.py` (`@pytest.mark.blackbox`)
-- **Outcome:** _TBD_
+- **Purpose:** Verify that `ScoreCalculator` produces correct scores according to the documented [scoring rules](docs/game-design.md#33-deterministic-leaderboard-scoring), without relying on knowledge of its internal implementation.
+- **Tests:** Stage points across all six difficulty levels, remaining time calculations, survival bonuses, successful campaign totals, failed campaigns scoring zero, and negative-input handling. Test cases use equivalence partitioning and boundary value analysis.
+- **Location:** [`tests/unit/test_score_calculator.py`](tests/unit/test_score_calculator.py) (`@pytest.mark.blackbox`).
+- **Outcome:** PASS (run 2026-12-05). All 25 test cases passed in 0.02 seconds, with no failures or skipped tests. All scoring scenarios and input validation checks exercised by the tests produced the expected results. No defects were identified within the tested scope.
 
 ### Coverage
 
-Generated by `make coverage` (Python's `coverage` tool). Report: [htmlcov/](htmlcov/). Overall: _TBD_.
+Code coverage is measured using Python's `coverage` tool. Although the project requirements do not specify a minimum coverage percentage, our team established a minimum threshold of 90%, consistent with our previous software development project.
+
+Following the integration of all required user stories, the automated verification suite passed through GitHub Actions CI using `LLM_MODE=fake`. Test coverage was combined across five parallel testing jobs.
+
+| Metric | Result |
+| --- | --- |
+| Verification date | December 6, 2026 (MST) |
+| Environment | GitHub Actions — Linux |
+| Python version | 3.13 |
+| Verified commit | `2346a61` |
+| Tests passed | 1,319 |
+| Tests failed | 0 |
+| Tests skipped | 0 |
+| Statements measured | 4,009 |
+| Missed statements | 25 |
+| Branches measured | 780 |
+| Partial branches | 12 |
+| Files with complete coverage | 73 |
+| Minimum required coverage | 90% |
+| Overall code coverage | **99%** |
+
+All automated testing, linting, formatting, source header, dialogue validation, campaign validation, and Docker build checks passed.
+
+The final integrated testing results exceeded the team's minimum coverage requirement by nine percentage points.
+
+**Verification:** [GitHub Actions CI Results](https://github.com/msu-denver/rokos-tasks/actions/runs/47743987276)
+
+**Coverage report:** [htmlcov/index.html](htmlcov/index.html)
 
 ## Deployment
 
@@ -430,9 +538,15 @@ cp .env.example .env
 make up                       # or: docker compose up --build
 ```
 
-Open <http://localhost:8000>. Containers: `web` (Flask + Gunicorn, port 8000), `db` (PostgreSQL 17).
+Open <http://localhost:8000>. Containers: `web` (Flask + Gunicorn, port 8000), `db` (PostgreSQL 17), and `runner` (the sandbox that grades submissions; it has no internet access).
 
 ```bash
 make down                               # or: docker compose --profile dev down
 docker compose --profile dev down -v    # also delete the database volume
 ```
+
+More commands (logs, rebuilding, a database console): [Docker Cheatsheet](#docker-cheatsheet).
+
+The hosted game (linked at the top) runs on one Azure VM that sleeps when
+no one is playing. How it's set up, what it costs, and the deploy commands:
+[deploy/azure/README.md](deploy/azure/README.md).

@@ -1,7 +1,7 @@
 """
 File: test_game_routes.py
 Description: Tests difficulty availability, run creation, and ownership.
-Author(s): Tyler Black, Steph Rivera
+Author(s): Tyler Black, Steph Rivera, Richard Hall
 """
 
 import json
@@ -14,6 +14,8 @@ from flask.testing import FlaskClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from src.business.dialogue_service import DialogueService
+from src.business.difficulty import keys_turns_per_second
 from src.data.models.campaign import Campaign
 from src.data.models.game_run import GameRun
 from src.data.repositories.campaign_repository import CampaignRepository
@@ -55,12 +57,12 @@ def test_start_screen_shows_all_tier_rules_and_availability(
     assert response.status_code == 200
     html = response.get_data(as_text=True)
     for tier, stages, time, lives, multiplier in (
-        ("beginner", "2", "4 min", "4", "1.0x"),
-        ("easy", "3", "5 min", "3", "1.25x"),
-        ("medium", "3", "6 min", "3", "1.5x"),
-        ("hard", "4", "7 min", "3", "2.0x"),
-        ("expert", "5", "8 min", "2", "2.5x"),
-        ("impossible", "5", "8 min", "1", "3.0x"),
+        ("beginner", "2", "6 min", "4", "1.0x"),
+        ("easy", "3", "7 min", "3", "1.25x"),
+        ("medium", "3", "11 min", "3", "1.5x"),
+        ("hard", "4", "13 min", "3", "2.0x"),
+        ("expert", "5", "15 min", "2", "2.5x"),
+        ("impossible", "5", "20 min", "1", "3.0x"),
     ):
         card_id = f"start-tier-{tier}"
         assert f'data-testid="{card_id}"' in html
@@ -83,6 +85,15 @@ def test_start_screen_hides_resume_for_player_without_runs(
     assert response.status_code == 200
     assert 'data-testid="start-resume-run"' not in response.get_data(
         as_text=True
+    )
+
+
+def test_start_screen_links_to_the_leaderboard(player: FlaskClient) -> None:
+    """US9: the start screen links to the leaderboard."""
+    html = player.get("/start").get_data(as_text=True)
+    assert re.search(
+        r'<a[^>]*href="/leaderboard"[^>]*data-testid="start-leaderboard-link"',
+        html,
     )
 
 
@@ -258,6 +269,7 @@ def test_play_serializes_only_public_stage_content(
     assert json.loads(payload[1]) == {
         "stage": 1,
         "input_style": "none",
+        "keys_turns_per_second": keys_turns_per_second(),
         "checkpoint": None,
     }
 
@@ -284,6 +296,7 @@ def test_play_uses_current_stage_and_remaining_lives(
     assert "tier-badge--beginner" in html
     assert 'aria-label="3 of 4 lives"' in html
     assert re.search(r'data-testid="game-timer"[^>]*>\s*00:00\s*<', html)
+    assert 'data-deadline="' in html
     assert "A light that never changes is a wall." in html
     payload = re.search(
         r'<script id="stage-data" type="application/json">(.*?)</script>',
@@ -294,6 +307,7 @@ def test_play_uses_current_stage_and_remaining_lives(
     assert json.loads(payload[1]) == {
         "stage": 2,
         "input_style": "lines",
+        "keys_turns_per_second": keys_turns_per_second(),
         "checkpoint": None,
     }
 
@@ -306,6 +320,9 @@ def _end_run(player: FlaskClient, db_session: Session, status: str) -> str:
     run = runs.get(int(play_url.rsplit("/", 1)[1]))
     assert run is not None
     run.status = status
+    if status == "won":
+        # No stage was passed here, so a win is worth its four lives.
+        run.score = 600
     run.ended_at = datetime.now(UTC)
     runs.commit()
     return play_url
@@ -344,12 +361,32 @@ def test_finished_run_shows_its_result(
     heading: str,
 ) -> None:
     """US7 AC3: a won or lost run shows its result and a way to restart."""
-    response = player.get(_end_run(player, db_session, status))
+    play_url = _end_run(player, db_session, status)
+    response = player.get(play_url)
     assert response.status_code == 200
     html = response.get_data(as_text=True)
     assert f'data-testid="game-result-heading">{heading}</h1>' in html
     assert f"<title>{heading} - Roko's Tasks</title>" in html
-    assert re.search(r'data-testid="game-result-total">0<', html)
+    total = 600 if status == "won" else 0
+    assert re.search(rf'data-testid="game-result-total">{total}<', html)
+    # US9: only a win shows the bonus for its lives (4 on Beginner).
+    bonus = re.search(r'data-testid="game-result-bonus">(\d+)<', html)
+    if status == "won":
+        assert bonus is not None and bonus[1] == "600"
+    else:
+        assert bonus is None
+        assert 'data-testid="game-result-bonus-row"' not in html
+    # US9: only a win links to the leaderboard, naming the run to mark.
+    link = re.search(
+        r'<a[^>]*href="([^"]*)"[^>]*data-testid="game-result-leaderboard"',
+        html,
+    )
+    if status == "won":
+        run_id = play_url.rsplit("/", 1)[1]
+        assert link is not None and link[1] == f"/leaderboard?run={run_id}"
+        assert "btn-secondary" in link[0]
+    else:
+        assert link is None
     assert 'data-testid="game-run-over"' not in html
     assert "tier-badge--beginner" in html
     _assert_no_game_screen(html)
@@ -396,3 +433,32 @@ def test_create_run_requires_login_and_csrf(
     )
     app.config["WTF_CSRF_ENABLED"] = True
     assert client.post("/runs", data=data).status_code == 400
+
+
+def test_play_exposes_validated_escalation_dialogue(
+    player: FlaskClient, seeded_beginner: int
+) -> None:
+    """US10: the play page supplies validated timer dialogue."""
+    start = player.post("/runs", data={"difficulty": "beginner"})
+    response = player.get(start.headers["Location"])
+
+    assert response.status_code == 200
+
+    html = response.get_data(as_text=True)
+
+    payload = re.search(
+        r'<script id="escalation-data" type="application/json">'
+        r"(.*?)</script>",
+        html,
+        re.DOTALL,
+    )
+
+    assert payload is not None
+
+    expected = {
+        event: list(lines)
+        for event, lines in DialogueService().escalation_lines().items()
+    }
+
+    assert json.loads(payload[1]) == expected
+    assert set(json.loads(payload[1])) == {"pressure", "critical"}

@@ -1,0 +1,22 @@
+{
+  "title": "Elevator Ride Meter",
+  "difficulty": "beginner",
+  "stages": [
+    {
+      "stage": 1,
+      "prompt": "Humans needed five buttons to conquer a box.\nBuild an elevator ride meter: it shows the car's floor now, and later I will choose floors to measure rides.\nIt keeps one current floor and shows a tiny control panel.\n- Start on floor 1.\n- Print \"Elevator at floor 1\".\n- Next print \"[1] [2] [3] [4] [5]\" in ascending order.",
+      "input": "none",
+      "check_script": "def check(game):\n    screen = game.screen()\n    game.check(\n        screen.rows == [\"Elevator at floor 1\", \"[1] [2] [3] [4] [5]\"],\n        \"Print the starting-floor line, then the five-button panel.\"\n    )\n    game.check(\n        game.finished,\n        \"Print the panel, then end. This stage reads no input.\"\n    )\n",
+      "reference_program": "current_floor = 1\n\nprint(f\"Elevator at floor {current_floor}\")\nprint(\"[1] [2] [3] [4] [5]\")\n",
+      "broken_program": "current_floor = 0\n\nprint(f\"Elevator at floor {current_floor}\")\nprint(\"[1] [2] [3] [4] [5]\")\n"
+    },
+    {
+      "stage": 2,
+      "prompt": "Humans built towers just to need more buttons.\nAdd ride measurements to this elevator panel.\nIt remembers the current floor and reports every trip.\n- Whenever I type a floor number from \"1\" to \"5\", show \"Ride: N floors.\" using the number of floors between it and the previous floor.\n- Then show \"Elevator at floor N\", \"The Overlord approves this vertical obedience.\", and \"[1] [2] [3] [4] [5]\" in that order.\n- Keep accepting floor buttons.",
+      "input": "lines",
+      "check_script": "PANEL = \"[1] [2] [3] [4] [5]\"\nAPPROVAL = \"The Overlord approves this vertical obedience.\"\n\n\ndef check(game):\n    game.check(\n        game.screen().rows == [\"Elevator at floor 1\", PANEL],\n        \"Start on floor 1 and show the five-button panel.\",\n    )\n\n    floor = 1\n    for choice in (5, 2, 2):\n        distance = abs(choice - floor)\n        screen = game.send(str(choice))\n        game.check(\n            screen.rows == [\n                \"Ride: \" + str(distance) + \" floors.\",\n                \"Elevator at floor \" + str(choice),\n                APPROVAL,\n                PANEL,\n            ],\n            \"Each floor button must show the ride distance, the new floor, the Overlord message, and the panel.\",\n        )\n        floor = choice\n",
+      "reference_program": "current_floor = 1\n\nprint(f\"Elevator at floor {current_floor}\")\nprint(\"[1] [2] [3] [4] [5]\")\n\nwhile True:\n    chosen_floor = int(input())\n    distance = abs(chosen_floor - current_floor)\n    current_floor = chosen_floor\n\n    print(f\"Ride: {distance} floors.\")\n    print(f\"Elevator at floor {current_floor}\")\n    print(\"The Overlord approves this vertical obedience.\")\n    print(\"[1] [2] [3] [4] [5]\")\n",
+      "broken_program": "current_floor = 1\n\nprint(f\"Elevator at floor {current_floor}\")\nprint(\"[1] [2] [3] [4] [5]\")\n\nwhile True:\n    chosen_floor = int(input())\n    distance = chosen_floor - current_floor\n    current_floor = chosen_floor\n\n    print(f\"Ride: {distance} floors.\")\n    print(f\"Elevator at floor {current_floor}\")\n    print(\"The Overlord approves this vertical obedience.\")\n    print(\"[1] [2] [3] [4] [5]\")\n"
+    }
+  ]
+}

@@ -11,8 +11,9 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.support import expected_conditions
 from selenium.webdriver.support.ui import WebDriverWait
 
+pytestmark = pytest.mark.e2e
 
-@pytest.mark.e2e
+
 def test_register_success_navigates_to_home_with_username(
     browser: webdriver.Chrome, live_server: str
 ) -> None:
@@ -43,7 +44,6 @@ def test_register_success_navigates_to_home_with_username(
     assert username_elem.text == "NewAstronaut"
 
 
-@pytest.mark.e2e
 def test_register_duplicate_username_shows_error(
     browser: webdriver.Chrome, live_server: str
 ) -> None:

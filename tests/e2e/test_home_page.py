@@ -11,9 +11,12 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.support import expected_conditions
 from selenium.webdriver.support.ui import WebDriverWait
 
+pytestmark = pytest.mark.e2e
 
-@pytest.mark.e2e
-def test_home_page_shows_title(browser: webdriver.Chrome, live_server: str):
+
+def test_home_page_shows_title(
+    browser: webdriver.Chrome, live_server: str
+) -> None:
     browser.get(live_server)
 
     title = WebDriverWait(browser, 10).until(

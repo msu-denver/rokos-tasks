@@ -14,8 +14,13 @@ from selenium.webdriver.support.ui import WebDriverWait
 from sqlalchemy.orm import Session
 
 from src.business.auth_service import AuthService
+from src.business.campaigns.seed_loader import SeedLoader
+from src.business.difficulty import Difficulty
 from src.data.repositories.campaign_repository import CampaignRepository
 from src.data.repositories.user_repository import UserRepository
+from tests.e2e.support import start_run
+
+pytestmark = pytest.mark.e2e
 
 
 def _selector(test_id: str) -> tuple[str, str]:
@@ -66,7 +71,6 @@ def _set_viewport(browser: webdriver.Chrome, width: int, height: int) -> None:
     )
 
 
-@pytest.mark.e2e
 def test_start_beginner_run(
     browser: webdriver.Chrome,
     live_server: str,
@@ -138,7 +142,6 @@ def test_start_beginner_run(
     ready.until(expected_conditions.url_to_be(first_url))
 
 
-@pytest.mark.e2e
 def test_cancel_then_confirm_new_run(
     browser: webdriver.Chrome,
     live_server: str,
@@ -185,7 +188,6 @@ def test_cancel_then_confirm_new_run(
     assert browser.current_url != first_url
 
 
-@pytest.mark.e2e
 def test_game_editor_restores_pending_and_empty_drafts(
     browser: webdriver.Chrome,
     live_server: str,
@@ -218,7 +220,10 @@ def test_game_editor_restores_pending_and_empty_drafts(
         )
         == "4 of 4 lives"
     )
-    assert browser.find_element(*_selector("game-timer")).text == "00:00"
+    timer = browser.find_element(*_selector("game-timer"))
+    ready.until(lambda _driver: timer.text != "00:00")
+    minutes = Difficulty.BEGINNER.minutes_per_stage
+    assert timer.text.startswith((f"{minutes:02}:00", f"{minutes - 1:02}:5"))
     assert browser.find_element(*_selector("game-editor")).is_displayed()
     ready.until(
         lambda driver: (
@@ -269,7 +274,6 @@ def test_game_editor_restores_pending_and_empty_drafts(
         previous = draft
 
 
-@pytest.mark.e2e
 def test_python_editor_pairs_quotes_and_completes_with_tab(
     browser: webdriver.Chrome,
     live_server: str,
@@ -318,7 +322,6 @@ def test_python_editor_pairs_quotes_and_completes_with_tab(
         )
 
 
-@pytest.mark.e2e
 def test_editor_falls_back_to_autosaving_textarea(
     browser: webdriver.Chrome,
     live_server: str,
@@ -349,3 +352,39 @@ def test_editor_falls_back_to_autosaving_textarea(
             == draft
         )
     )
+
+
+def test_generated_campaign_opens_like_a_seed(
+    browser: webdriver.Chrome,
+    live_server: str,
+    db_session: Session,
+) -> None:
+    """US11 AC3: a tier stocked only by the Overlord can be played.
+
+    Purpose: Hard has no hand-written seed, so its button and its runs
+    come entirely from a validated generated campaign in the pool.
+    Expected: starting Hard opens the generated campaign's Stage 1.
+    """
+    stage = {
+        "input": "lines",
+        "reference_program": "print('ok')\n",
+        "check_script": "def check(game):\n    pass\n",
+        "broken_program": "pass\n",
+    }
+    campaign = {
+        "title": "Generated Lift",
+        "difficulty": "hard",
+        "stages": [
+            {**stage, "stage": number, "prompt": f"Lift stage {number}."}
+            for number in range(1, 5)
+        ],
+    }
+    SeedLoader(CampaignRepository(db_session)).save_validated(
+        campaign, "hard/gen-lift-e2e", "generated"
+    )
+    db_session.commit()
+
+    start_run(browser, live_server, db_session, "hard", "GeneratedPlayer")
+
+    prompt = browser.find_element(*_selector("game-prompt")).text
+    assert prompt == "Lift stage 1."

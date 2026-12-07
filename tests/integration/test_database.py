@@ -229,10 +229,6 @@ def test_app_client_session_rows_were_rolled_back(
     assert count == 0
 
 
-def test_database_engine_property(db_session: Session) -> None:
-    assert db.engine is not None
-
-
 def test_database_reinit_disposes_old_engine() -> None:
     custom_db = Database()
     custom_db.init(TEST_DATABASE_URL)
