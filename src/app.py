@@ -14,16 +14,13 @@ from flask_wtf.csrf import CSRFProtect
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from src.business.service_factory import build_auth_service
-from src.data.database import db
+from src.data.database import DEFAULT_DATABASE_URL, db
 from src.presentation.admin_routes import admin_blueprint
 from src.presentation.auth_routes import auth_blueprint
 from src.presentation.game_routes import game_blueprint
 from src.presentation.leaderboard_routes import leaderboard_blueprint
 from src.presentation.main_routes import main_blueprint
 
-DEFAULT_DATABASE_URL = (
-    "postgresql+psycopg://rokos:rokos@localhost:5433/rokos_tasks"
-)
 MAX_REQUEST_BYTES = 1024 * 1024
 # The runner is only reachable from inside the Compose network.
 DEFAULT_RUNNER_URL = "http://runner:9000"

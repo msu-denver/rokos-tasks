@@ -4,7 +4,10 @@ Description: SQLAlchemy models for campaigns and their stages.
 Author(s): Tyler Black, Steph Rivera
 """
 
+import hashlib
+import json
 from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy import (
     CheckConstraint,
@@ -19,6 +22,21 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.data.database import Base
 
+# A campaign that passed validation and may be played.
+VALIDATED_STATUS = "validated"
+# Campaigns the generation pipeline wrote (US11), as opposed to "seed".
+GENERATED_SOURCE = "generated"
+
+
+def campaign_hash(data: dict[str, Any]) -> str:
+    """Return the SHA-256 of a campaign, whatever order its keys are in.
+
+    It is what ``content_hash`` stores and what a generated campaign's slug
+    ends with, so the same campaign always gets the same hash.
+    """
+    canonical_json = json.dumps(data, sort_keys=True)
+    return hashlib.sha256(canonical_json.encode()).hexdigest()
+
 
 class Campaign(Base):
     """Campaign representing a multi-stage programming challenge."""
@@ -29,7 +47,7 @@ class Campaign(Base):
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     difficulty: Mapped[str] = mapped_column(String(32), nullable=False)
     status: Mapped[str] = mapped_column(
-        String(32), nullable=False, default="validated"
+        String(32), nullable=False, default=VALIDATED_STATUS
     )
     source: Mapped[str] = mapped_column(
         String(64), nullable=False, default="seed"

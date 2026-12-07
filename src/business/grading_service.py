@@ -13,8 +13,10 @@ from dataclasses import dataclass
 from src.business.dialogue_service import load_default_dialogue
 from src.business.runner_client import RunnerClient
 from src.data.repositories.run_repository import RunRepository
+from src.runner.limits import PRODUCTION_LIMITS
 
-MAX_CODE_BYTES = 64 * 1024
+# The runner's own limit, so a Submit is refused here before it is sent.
+MAX_CODE_BYTES = PRODUCTION_LIMITS.code_bytes
 
 _dialogue = load_default_dialogue()
 

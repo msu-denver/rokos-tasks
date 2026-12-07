@@ -19,6 +19,10 @@ from src.business.campaigns.check_runner import (  # noqa: E402
     CheckPlayer,
     host_play_supported,
 )
+from src.business.campaigns.paths import (  # noqa: E402
+    GENERATED_DIR,
+    SEED_DIR,
+)
 from src.business.campaigns.runner_player import (  # noqa: E402
     RunnerCheckPlayer,
 )
@@ -37,8 +41,6 @@ from src.business.runner_transport import (  # noqa: E402
     default_runner_transport,
 )
 
-SEED_DIR = Path("content/campaigns/seed")
-GENERATED_DIR = Path("content/campaigns/generated")
 CAMPAIGN_DIRS = (SEED_DIR, GENERATED_DIR)
 
 

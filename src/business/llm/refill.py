@@ -9,8 +9,6 @@ Description: The background pool refill job (game-design §4.6). Each pass
 Author(s): Tyler Black
 """
 
-import hashlib
-import json
 import logging
 from collections.abc import Callable
 from typing import Any, Protocol
@@ -19,6 +17,7 @@ from src.business.difficulty import Difficulty
 from src.business.llm.generator import CampaignGenerator, GenerationResult
 from src.business.llm.settings import GenerationSettings
 from src.business.llm.topics import TopicPicker, generated_slug
+from src.data.models.campaign import campaign_hash
 
 logger = logging.getLogger(__name__)
 
@@ -37,9 +36,7 @@ class CampaignPool(Protocol):
 
 def campaign_slug(campaign: dict[str, Any], topic: str) -> str:
     """Return a stable, unique slug for a generated campaign."""
-    digest = hashlib.sha256(
-        json.dumps(campaign, sort_keys=True).encode()
-    ).hexdigest()
+    digest = campaign_hash(campaign)
     return generated_slug(campaign["difficulty"], topic, digest)
 
 

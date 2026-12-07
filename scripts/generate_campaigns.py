@@ -24,6 +24,7 @@ if str(_ROOT) not in sys.path:
 
 from sqlalchemy.exc import SQLAlchemyError  # noqa: E402
 
+from src.business.campaigns import paths  # noqa: E402
 from src.business.campaigns.runner_player import (  # noqa: E402
     RunnerCheckPlayer,
 )
@@ -53,15 +54,14 @@ from src.business.service_factory import (  # noqa: E402
     build_budget_ledger,
     build_campaign_generator,
 )
-from src.data.database import db  # noqa: E402
+from src.data.database import DEFAULT_DATABASE_URL, db  # noqa: E402
 
-DEFAULT_OUT = _ROOT / "content" / "campaigns" / "generated"
+# Anchored at the repository, not the working directory: the seed-folder
+# check below must hold wherever this is run from.
+DEFAULT_OUT = _ROOT / paths.GENERATED_DIR
 # Files here are trusted and may be played on the host, so the generator
 # must never write LLM-written campaigns into it.
-SEED_DIR = _ROOT / "content" / "campaigns" / "seed"
-DEFAULT_DATABASE_URL = (
-    "postgresql+psycopg://rokos:rokos@localhost:5433/rokos_tasks"
-)
+SEED_DIR = _ROOT / paths.SEED_DIR
 # Exit code when every campaign was rejected.
 NOTHING_ACCEPTED = 2
 ALL_TIERS = "all"
@@ -81,9 +81,7 @@ class SeedFolderError(Exception):
 
 def in_seed_folder(path: Path) -> bool:
     """Return True if ``path``, links followed, is in the seed folder."""
-    seed = SEED_DIR.resolve()
-    target = path.resolve()
-    return target == seed or seed in target.parents
+    return paths.in_seed_folder(path, SEED_DIR)
 
 
 # Live runs record every call in the database, so it must be up first.
