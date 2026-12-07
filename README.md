@@ -1,5 +1,14 @@
 # Roko's Tasks
 
+> **Play it live: <https://msu-denver.github.io/rokos-tasks/>**
+>
+> The Overlord's campaigns are written by a real LLM, and every API call
+> costs real money, so the hosted game has a **daily spending cap**. Once
+> it's reached, no new campaigns are generated until the cap resets at
+> midnight UTC. You can still play the campaigns already in the pool. The
+> server sleeps when no one is playing, so the first visit can take about
+> a minute to wake it.
+
 A comedic coding game: an AI Overlord gives timed feature requests, and you write the Python.
 
 *MSU Denver · CS 3250 · Fall 2026 · Project 3*
