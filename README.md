@@ -439,7 +439,7 @@ Source: [uml/class.wsd](uml/class.wsd). Class responsibilities: [roadmap §14.3]
 Every change passes the same gates:
 
 - **`make check` before every PR:** Ruff lint and format, pycodestyle, the file-header check, seed-campaign validation, and the full test suite under coverage (fails below 90%). Tests always run with `LLM_MODE=fake`.
-- **GitHub Actions CI:** every push and pull request to `dev` or `main` runs the same checks as `make check` on Linux, as parallel jobs whose coverage is combined for the 90% gate, and builds the Docker images. Two more checks guard pull requests: the PR format check (Manual Testing has one sentence and one screenshot) and only-`dev`-into-`main`.
+- **GitHub Actions CI:** Every push and non-draft pull request to `dev` or `main` runs the same checks as `make check` on Linux using parallel jobs. Coverage results are combined to enforce the 90% minimum threshold. CI also builds the Docker images and generates the HTML coverage report.
 - **Unit tests** (`tests/unit/`): services and helpers in isolation, with fakes in place of the database and the runner.
 - **Integration tests on PostgreSQL** (`tests/integration/`): routes and repositories against a real PostgreSQL test database (`rokos_test`), including the row locks that keep concurrent submits and run starts safe.
 - **Sandbox tests** (`tests/runner/`): hostile programs (fork bombs, memory bombs, network access, reading secrets) against the real runner container.
@@ -464,7 +464,6 @@ Every change passes the same gates:
 
 Tests that run programs on the host need Linux or macOS, so they are skipped on Windows; CI runs them.
 
-US10 and US11 Selenium tests are documented from their respective feature branches and are pending integration into `dev` as of December 5, 2026.
 
 ### Manual Testing Results
 
@@ -492,33 +491,32 @@ See the [Manual Testing Report](scrum/manual-testing.md) for detailed testing pr
 
 Code coverage is measured using Python's `coverage` tool. Although the project requirements do not specify a minimum coverage percentage, our team established a minimum threshold of 90%, consistent with our previous software development project.
 
-The full automated verification suite was executed using:
-
-```bash
-LLM_MODE=fake make check PYTHON=python
-```
+Following the integration of all required user stories, the automated verification suite passed through GitHub Actions CI using `LLM_MODE=fake`. Test coverage was combined across five parallel testing jobs.
 
 | Metric | Result |
 | --- | --- |
-| Verification date | December 5, 2026 |
-| Operating system | macOS |
-| Python version | 3.13.18 |
-| pytest version | 9.2.0 |
-| Tests passed | 721 |
+| Verification date | December 6, 2026 (MST) |
+| Environment | GitHub Actions — Linux |
+| Python version | 3.13 |
+| Verified commit | `2346a61` |
+| Tests passed | 1,319 |
 | Tests failed | 0 |
 | Tests skipped | 0 |
-| Test execution time | 498.25 seconds |
-| Statements measured | 2,391 |
-| Missed statements | 8 |
-| Files with complete coverage | 49 |
+| Statements measured | 4,009 |
+| Missed statements | 25 |
+| Branches measured | 780 |
+| Partial branches | 12 |
+| Files with complete coverage | 73 |
 | Minimum required coverage | 90% |
 | Overall code coverage | **99%** |
 
-All linting, formatting, source header, and campaign validation checks passed.
+All automated testing, linting, formatting, source header, dialogue validation, campaign validation, and Docker build checks passed.
+
+The final integrated testing results exceeded the team's minimum coverage requirement by nine percentage points.
+
+**Verification:** [GitHub Actions CI Results](https://github.com/msu-denver/rokos-tasks/actions/runs/47743987276)
 
 **Coverage report:** [htmlcov/index.html](htmlcov/index.html)
-
-These results represent the development baseline before the integration of US10, US11, and the pending US6 bug fix. Final automated testing and coverage results will be updated following integration.
 
 ## Deployment
 
