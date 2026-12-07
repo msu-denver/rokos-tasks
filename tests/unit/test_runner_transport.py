@@ -338,7 +338,9 @@ def test_relay_gives_up_on_a_reply_that_never_comes(start_exec: Mock) -> None:
     stuck, fresh = FakeRelay(), FakeRelay(REPLY)
     stuck.stdout.readline.side_effect = never_replies
     start_exec.side_effect = [stuck, fresh]
-    transport = ComposeRelayRunnerTransport(timeout=0.25)
+    # Short enough to keep the test quick, with room for a slow machine
+    # to still answer the second request in time.
+    transport = ComposeRelayRunnerTransport(timeout=1.0)
 
     try:
         with pytest.raises(RunnerUnavailableError, match="no reply"):

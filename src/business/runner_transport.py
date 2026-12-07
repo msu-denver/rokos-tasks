@@ -276,18 +276,11 @@ class ComposeRelayRunnerTransport:
     ) -> bytes:
         """Send one request line and return the relay's reply line."""
         outcome: list[bytes | OSError] = []
-
-        def talk() -> None:
-            try:
-                process.stdin.write(request)
-                process.stdin.flush()
-                outcome.append(process.stdout.readline())
-            except OSError as error:
-                outcome.append(error)
-
         # A pipe read has no timeout of its own, so a thread does the
         # talking and this one stops waiting for it when time is up.
-        thread = threading.Thread(target=talk, daemon=True)
+        thread = threading.Thread(
+            target=self._talk, args=(process, request, outcome), daemon=True
+        )
         thread.start()
         thread.join(self._timeout)
         if not outcome:
@@ -308,6 +301,20 @@ class ComposeRelayRunnerTransport:
                 "docker compose exec ended before replying"
             )
         return reply
+
+    @staticmethod
+    def _talk(
+        process: subprocess.Popen[bytes],
+        request: bytes,
+        outcome: list[bytes | OSError],
+    ) -> None:
+        """Send ``request`` and store the reply line, or the error."""
+        try:
+            process.stdin.write(request)
+            process.stdin.flush()
+            outcome.append(process.stdout.readline())
+        except OSError as error:
+            outcome.append(error)
 
     def _drop(self, forget: bool = False) -> None:
         """Stop the relay, if one is running.
