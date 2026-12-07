@@ -27,7 +27,7 @@ from src.business.campaigns.validator import (
     screen_program,
 )
 from src.runner.grading import CHECK_SCRIPT_BYTES
-from tests.conftest import requires_host_play
+from tests.conftest import MemoSeedPlayer, requires_host_play
 
 FIXTURE_PATH = (
     Path(__file__).resolve().parents[1]
@@ -229,23 +229,29 @@ class TestSchemaAndTiers:
         assert len(errors) == 2
         assert all("Schema error" in error for error in errors)
 
+    # The two tier-rule tests below share the session's seed player: the
+    # rule is about stage counts and numbers, not about how programs play.
     @requires_host_play
-    def test_wrong_stage_count(self, campaign: dict) -> None:
+    def test_wrong_stage_count(
+        self, campaign: dict, seed_player: MemoSeedPlayer
+    ) -> None:
         """A tier's stage count is enforced."""
         campaign["stages"].append(copy.deepcopy(campaign["stages"][1]))
         campaign["stages"][2]["stage"] = 3
         assert (
             "[t] Tier 'beginner' requires 2 stages, but found 3."
-            in errors_for(campaign)
+            in errors_for(campaign, player=seed_player)
         )
 
     @requires_host_play
-    def test_stage_numbers_out_of_order(self, campaign: dict) -> None:
+    def test_stage_numbers_out_of_order(
+        self, campaign: dict, seed_player: MemoSeedPlayer
+    ) -> None:
         """Stages are numbered 1, 2, 3, ... in order."""
         campaign["stages"][1]["stage"] = 5
         assert (
             "[t] Stage index 2: expected stage number 2, got 5."
-            in errors_for(campaign)
+            in errors_for(campaign, player=seed_player)
         )
 
     def test_validate_file_missing_path(self, tmp_path: Path) -> None:

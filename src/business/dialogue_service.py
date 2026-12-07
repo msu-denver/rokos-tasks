@@ -10,12 +10,9 @@ from random import choice
 
 import yaml
 
-DEFAULT_DIALOGUE_PATH = (
-    Path(__file__).resolve().parents[2]
-    / "content"
-    / "dialogue"
-    / "overlord.yaml"
-)
+from src.business.config_files import REPO_ROOT
+
+DEFAULT_DIALOGUE_PATH = REPO_ROOT / "content" / "dialogue" / "overlord.yaml"
 
 REQUIRED_EVENTS = frozenset(
     {

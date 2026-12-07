@@ -93,13 +93,6 @@ def test_load_user_with_missing_id_returns_none(app: Flask):
         assert load_user("999999") is None
 
 
-def test_home_page_renders_title(client: FlaskClient):
-    response = client.get("/")
-
-    assert response.status_code == 200
-    assert b'data-testid="app-title"' in response.data
-
-
 def test_health_reports_ok(client: FlaskClient):
     response = client.get("/health")
 

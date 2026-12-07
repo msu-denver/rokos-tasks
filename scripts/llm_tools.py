@@ -26,14 +26,11 @@ from src.business.llm.client import (  # noqa: E402
 from src.business.llm.schemas import SMOKE_SCHEMA  # noqa: E402
 from src.business.llm.settings import load_llm_settings  # noqa: E402
 from src.business.service_factory import build_budget_ledger  # noqa: E402
-from src.data.database import db  # noqa: E402
+from src.data.database import DEFAULT_DATABASE_URL, db  # noqa: E402
 from src.data.repositories.llm_usage_repository import (  # noqa: E402
     LlmUsageRepository,
 )
 
-DEFAULT_DATABASE_URL = (
-    "postgresql+psycopg://rokos:rokos@localhost:5433/rokos_tasks"
-)
 SMOKE_REQUEST = LlmRequest(
     role="smoke",
     purpose="smoke",

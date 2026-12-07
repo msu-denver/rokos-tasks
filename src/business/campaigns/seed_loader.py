@@ -9,7 +9,6 @@ Description: Validates and loads campaign files into the database: the
 Author(s): Tyler Black, Steph Rivera
 """
 
-import hashlib
 import json
 import logging
 from pathlib import Path
@@ -21,7 +20,12 @@ from src.business.campaigns.check_runner import (
     host_play_supported,
 )
 from src.business.campaigns.validator import CampaignValidator
-from src.data.models.campaign import Campaign, Stage
+from src.data.models.campaign import (
+    VALIDATED_STATUS,
+    Campaign,
+    Stage,
+    campaign_hash,
+)
 from src.data.repositories.campaign_repository import CampaignRepository
 
 logger = logging.getLogger(__name__)
@@ -138,16 +142,13 @@ class SeedLoader:
         Returns:
             The persisted Campaign instance.
         """
-        canonical_json = json.dumps(data, sort_keys=True)
-        content_hash = hashlib.sha256(canonical_json.encode()).hexdigest()
-
         campaign = Campaign(
             title=data["title"],
             difficulty=data["difficulty"],
-            status="validated",
+            status=VALIDATED_STATUS,
             source=source,
             slug=slug,
-            content_hash=content_hash,
+            content_hash=campaign_hash(data),
         )
 
         for stage_data in data["stages"]:

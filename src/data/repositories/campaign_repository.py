@@ -7,24 +7,22 @@ Author(s): Tyler Black, Steph Rivera
 from collections.abc import Sequence
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import selectinload
 
-from src.data.models.campaign import Campaign, Stage
+from src.data.models.campaign import (
+    GENERATED_SOURCE,
+    VALIDATED_STATUS,
+    Campaign,
+    Stage,
+)
 from src.data.models.game_run import GameRun
 from src.data.repositories.base_repository import BaseRepository
-
-# Campaigns the US11 pipeline wrote, as opposed to hand-written "seed".
-GENERATED_SOURCE = "generated"
 
 
 class CampaignRepository(BaseRepository[Campaign]):
     """Repository handling database operations for campaigns."""
 
     model_cls = Campaign
-
-    def __init__(self, session: Session) -> None:
-        """Initialize with session and Campaign model class."""
-        super().__init__(session, model_cls=Campaign)
 
     def get_by_slug(self, slug: str) -> Campaign | None:
         """Retrieve a campaign by its unique slug.
@@ -60,7 +58,7 @@ class CampaignRepository(BaseRepository[Campaign]):
         """
         existing = self.get_by_slug(campaign.slug)
         if existing is None:
-            campaign.status = "validated"
+            campaign.status = VALIDATED_STATUS
             return self.add(campaign)
 
         if existing.content_hash == campaign.content_hash:
@@ -117,7 +115,7 @@ class CampaignRepository(BaseRepository[Campaign]):
             select(Campaign)
             .where(
                 Campaign.difficulty == difficulty,
-                Campaign.status == "validated",
+                Campaign.status == VALIDATED_STATUS,
             )
             .options(selectinload(Campaign.stages))
             .order_by(Campaign.id)
@@ -128,7 +126,7 @@ class CampaignRepository(BaseRepository[Campaign]):
         """List tiers that have at least one validated campaign."""
         query = (
             select(Campaign.difficulty)
-            .where(Campaign.status == "validated")
+            .where(Campaign.status == VALIDATED_STATUS)
             .distinct()
         )
         return set(self._session.scalars(query))
@@ -148,7 +146,7 @@ class CampaignRepository(BaseRepository[Campaign]):
         """
         in_tier = (
             Campaign.difficulty == difficulty,
-            Campaign.status == "validated",
+            Campaign.status == VALIDATED_STATUS,
             Campaign.source == GENERATED_SOURCE,
         )
         total = (

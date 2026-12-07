@@ -290,16 +290,17 @@ def _command(table: dict[str, Any], backend: str | None) -> CommandSettings:
 def _budget_caps(budget: dict[str, Any]) -> tuple[float, float, float]:
     """Return the total cap, daily cap, and ceiling from config and env."""
     where = f"{LLM_CONFIG} [budget]"
+    limit = f"{MAX_BUDGET_USD:.2f}"
     caps = {
         name: _money(require(budget, name, float, where), f"{where} {name}")
         for name in ("total_usd", "daily_usd")
     }
     for name, amount in caps.items():
         if amount > MAX_BUDGET_USD:
-            raise ConfigError(f"{where} {name} must be at most 1000.00")
+            raise ConfigError(f"{where} {name} must be at most {limit}")
     ceiling = _env_float("LLM_BUDGET_CEILING_USD", caps["total_usd"])
     if ceiling > MAX_BUDGET_USD:
-        raise ConfigError("LLM_BUDGET_CEILING_USD must be at most 1000.00")
+        raise ConfigError(f"LLM_BUDGET_CEILING_USD must be at most {limit}")
     total = _env_float("LLM_TOTAL_BUDGET_USD", caps["total_usd"])
     daily = _env_float("LLM_DAILY_BUDGET_USD", caps["daily_usd"])
     return min(total, ceiling), min(daily, ceiling), ceiling
@@ -360,7 +361,7 @@ def _tier(difficulty: Difficulty, table: Any) -> TierGeneration:
     return TierGeneration(
         input_styles=styles,
         new_lines_per_stage=require(table, "new_lines_per_stage", int, where),
-        rules_per_stage=str(require(table, "rules_per_stage", str, where)),
+        rules_per_stage=require(table, "rules_per_stage", str, where),
         prompt_words=require(table, "prompt_words", int, where),
         first_stage_styles=first,
         guidance=require(table, "guidance", str, where).strip(),
@@ -387,6 +388,7 @@ def load_generation_settings() -> GenerationSettings:
     where_pool = f"{GENERATION_CONFIG} [pool]"
     for style in INPUT_STYLES:
         require(examples, style, str, f"{GENERATION_CONFIG} [examples]")
+    counts: dict[str, int] = {}
     for table, keys, where in (
         (
             pipeline,
@@ -396,19 +398,19 @@ def load_generation_settings() -> GenerationSettings:
         (pool, ("fresh_per_tier", "max_attempts_per_pass"), where_pool),
     ):
         for key in keys:
-            if require(table, key, int, where) < 0:
+            counts[key] = require(table, key, int, where)
+            if counts[key] < 0:
                 raise ConfigError(f"{where}: '{key}' can't be negative")
-    if require(pool, "interval_seconds", int, where_pool) <= 0:
+    interval_seconds = require(pool, "interval_seconds", int, where_pool)
+    if interval_seconds <= 0:
         raise ConfigError(f"{where_pool}: 'interval_seconds' must be above 0")
     return GenerationSettings(
-        stage_retries=require(pipeline, "stage_retries", int, where_pipeline),
-        plan_retries=require(pipeline, "plan_retries", int, where_pipeline),
-        avoid_recent=require(pipeline, "avoid_recent", int, where_pipeline),
-        fresh_per_tier=require(pool, "fresh_per_tier", int, where_pool),
-        max_attempts_per_pass=require(
-            pool, "max_attempts_per_pass", int, where_pool
-        ),
-        interval_seconds=require(pool, "interval_seconds", int, where_pool),
+        stage_retries=counts["stage_retries"],
+        plan_retries=counts["plan_retries"],
+        avoid_recent=counts["avoid_recent"],
+        fresh_per_tier=counts["fresh_per_tier"],
+        max_attempts_per_pass=counts["max_attempts_per_pass"],
+        interval_seconds=interval_seconds,
         tiers={
             difficulty: _tier(
                 difficulty, data.get("tiers", {}).get(difficulty.value)

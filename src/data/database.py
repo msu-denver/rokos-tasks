@@ -12,11 +12,15 @@ from sqlalchemy.orm import (
     sessionmaker,
 )
 
+# The Compose database as the host reaches it (docker-compose.yml
+# publishes it on 5433). Used when DATABASE_URL isn't set.
+DEFAULT_DATABASE_URL = (
+    "postgresql+psycopg://rokos:rokos@localhost:5433/rokos_tasks"
+)
+
 
 class Base(DeclarativeBase):
     """Declarative base class for all SQLAlchemy data models."""
-
-    pass
 
 
 class Database:

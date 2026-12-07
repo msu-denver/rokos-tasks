@@ -45,7 +45,8 @@ class PromptBuilder:
             ),
             undefined=StrictUndefined,
             keep_trailing_newline=True,
-            autoescape=False,  # noqa: S701 - plain text for an LLM, not HTML
+            # Plain text for an LLM, not HTML.
+            autoescape=False,
         )
 
     def system(self) -> str:

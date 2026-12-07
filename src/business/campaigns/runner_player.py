@@ -12,6 +12,8 @@ from src.business.runner_client import (
     RunnerRejectedError,
 )
 
+REFUSED = "the runner refused the program (too large or invalid)"
+
 
 class RunnerCheckPlayer:
     """Implements CheckPlayer through the sandbox runner API."""
@@ -28,18 +30,14 @@ class RunnerCheckPlayer:
             raise CheckRunError(str(error)) from error
         except RunnerRejectedError as error:
             # Too big or malformed: a campaign problem, not an outage.
-            raise CheckRunError(
-                "the runner refused the program (too large or invalid)"
-            ) from error
+            raise CheckRunError(REFUSED) from error
 
     def screens(self, code: str, inputs: list[str]) -> list[str]:
         """Return the screens or raise CheckRunError for a program failure."""
         try:
             reply = self._client.run(code, inputs)
         except RunnerRejectedError as error:
-            raise CheckRunError(
-                "the runner refused the program (too large or invalid)"
-            ) from error
+            raise CheckRunError(REFUSED) from error
         status = reply["status"]
         # A clean exit is completed unless another input was sent.
         if status == "completed":

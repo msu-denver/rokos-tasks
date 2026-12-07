@@ -214,7 +214,6 @@ def submit() -> tuple[Response, int]:
         abort(400)
 
     game = build_game_service(current_app.config["RUNNER_URL"])
-    build_dialogue_service()
     try:
         result = game.submit_stage(
             current_user.id, run_id, code, stage, auto=auto

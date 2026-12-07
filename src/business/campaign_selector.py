@@ -11,12 +11,9 @@ import random
 from collections.abc import Sequence
 
 from src.business.difficulty import Difficulty
-from src.data.models.campaign import Campaign
+from src.data.models.campaign import GENERATED_SOURCE, Campaign
 from src.data.repositories.campaign_repository import CampaignRepository
 from src.data.repositories.run_repository import RunRepository
-
-# Campaigns the generation pipeline wrote (US11), as opposed to "seed".
-GENERATED_SOURCE = "generated"
 
 
 class NoCampaignAvailableError(Exception):

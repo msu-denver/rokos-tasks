@@ -309,7 +309,7 @@ class LiveLlmClient:
             if (
                 HTTPStatus.BAD_REQUEST
                 <= error.code
-                < (HTTPStatus.INTERNAL_SERVER_ERROR)
+                < HTTPStatus.INTERNAL_SERVER_ERROR
             ):
                 raise LlmRefusedError(message) from error
             raise LlmUnavailableError(message) from error

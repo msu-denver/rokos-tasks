@@ -21,6 +21,11 @@ if str(_ROOT) not in sys.path:
 from sqlalchemy.exc import SQLAlchemyError  # noqa: E402
 
 from src.business.campaigns.check_runner import CheckPlayer  # noqa: E402
+from src.business.campaigns.paths import (  # noqa: E402
+    GENERATED_DIR,
+    SEED_DIR,
+    in_seed_folder,
+)
 from src.business.campaigns.runner_player import (  # noqa: E402
     RunnerCheckPlayer,
 )
@@ -36,18 +41,10 @@ from src.business.runner_transport import (  # noqa: E402
     RunnerTransport,
     default_runner_transport,
 )
-from src.data.database import db  # noqa: E402
+from src.data.database import DEFAULT_DATABASE_URL, db  # noqa: E402
 from src.data.repositories.campaign_repository import (  # noqa: E402
     CampaignRepository,
 )
-
-DEFAULT_DATABASE_URL = (
-    "postgresql+psycopg://rokos:rokos@localhost:5433/rokos_tasks"
-)
-
-
-SEED_DIR = Path("content/campaigns/seed")
-GENERATED_DIR = Path("content/campaigns/generated")
 
 
 def source_of(directory: Path) -> str:
@@ -56,13 +53,7 @@ def source_of(directory: Path) -> str:
     Anything else might hold LLM-written code, so it's treated as
     generated and played only in the runner.
     """
-    seed_root = SEED_DIR.resolve()
-    folder = directory.resolve()
-    return (
-        "seed"
-        if folder == seed_root or seed_root in folder.parents
-        else ("generated")
-    )
+    return "seed" if in_seed_folder(directory) else "generated"
 
 
 def player_for(

@@ -24,16 +24,12 @@ from src.business.campaigns.check_runner import (
     TrustedSeedPlayer,
     host_play_supported,
 )
+from src.business.config_files import REPO_ROOT
 from src.business.difficulty import Difficulty
 from src.runner.grading import CHECK_SCRIPT_BYTES
 from src.runner.limits import PRODUCTION_LIMITS
 
-SCHEMA_PATH = (
-    Path(__file__).resolve().parents[3]
-    / "content"
-    / "campaigns"
-    / "schema.json"
-)
+SCHEMA_PATH = REPO_ROOT / "content" / "campaigns" / "schema.json"
 
 # Three passes catch a check script that depends on luck (a random serve).
 CHECK_PASS_RUNS = 3
