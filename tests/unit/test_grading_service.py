@@ -55,7 +55,7 @@ def make_service(
 
 
 @pytest.mark.whitebox
-def test_verdict_and_normalization_logic():
+def test_verdict_and_normalization_logic() -> None:
     """White-box test of GradingService's verdict and normalization logic.
 
     Purpose: cover every branch of ``to_verdict`` and ``clean_traceback``,
@@ -133,7 +133,7 @@ def test_verdict_and_normalization_logic():
     )
 
 
-def test_grade_sends_code_and_check_script():
+def test_grade_sends_code_and_check_script() -> None:
     service, runner = make_service()
     verdict = service.grade(user_id=1, run_id=7, code="print('hi')")
     runner.grade.assert_called_once_with("print('hi')", CHECK)
@@ -149,7 +149,7 @@ def test_grade_sends_code_and_check_script():
     }
 
 
-def test_missing_or_foreign_run_is_not_found():
+def test_missing_or_foreign_run_is_not_found() -> None:
     service, runner = make_service()
     service._runs.get_for_user.return_value = None
     with pytest.raises(RunNotFoundError):
@@ -157,7 +157,7 @@ def test_missing_or_foreign_run_is_not_found():
     runner.grade.assert_not_called()
 
 
-def test_finished_run_cannot_be_submitted():
+def test_finished_run_cannot_be_submitted() -> None:
     service, runner = make_service(status="lost")
     with pytest.raises(RunFinishedError):
         service.grade(1, 7, "")
@@ -172,7 +172,7 @@ def test_missing_check_script_is_not_gradable() -> None:
     runner.grade.assert_not_called()
 
 
-def test_code_over_the_limit_is_rejected():
+def test_code_over_the_limit_is_rejected() -> None:
     service, runner = make_service()
     with pytest.raises(CodeTooLargeError):
         service.grade(1, 7, "x" * (MAX_CODE_BYTES + 1))
@@ -181,7 +181,7 @@ def test_code_over_the_limit_is_rejected():
 
 
 @pytest.mark.parametrize("code", ["print('\ud800')", "print(1)\0"])
-def test_code_that_is_not_valid_text_is_rejected(code: str):
+def test_code_that_is_not_valid_text_is_rejected(code: str) -> None:
     """A lone surrogate or a NUL never reaches the runner.
 
     A surrogate can't be encoded, and Postgres can't store a NUL.

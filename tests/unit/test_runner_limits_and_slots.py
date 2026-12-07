@@ -22,7 +22,7 @@ from src.runner.slots import (
 )
 
 
-def test_production_limits_match_us6():
+def test_production_limits_match_us6() -> None:
     assert PRODUCTION_LIMITS.turn_seconds == 1.0
     assert PRODUCTION_LIMITS.run_seconds == 10.0
     assert PRODUCTION_LIMITS.output_bytes == 64 * 1024
@@ -32,13 +32,13 @@ def test_production_limits_match_us6():
     assert PRODUCTION_LIMITS.open_files <= 64
 
 
-def test_limits_serialize_for_the_launcher():
+def test_limits_serialize_for_the_launcher() -> None:
     decoded = json.loads(SandboxLimits(memory_bytes=None).to_json())
     assert decoded["memory_bytes"] is None
     assert decoded["code_bytes"] == 64 * 1024
 
 
-def test_production_slots_match_compose_mounts():
+def test_production_slots_match_compose_mounts() -> None:
     slots = production_slots()
     assert [slot.uid for slot in slots] == list(range(200001, 200009))
     assert [str(slot.directory) for slot in slots] == [
@@ -52,7 +52,7 @@ def make_pool(tmp_path: Path, size: int) -> SlotPool:
     )
 
 
-def test_pool_lends_each_slot_to_one_run_at_a_time(tmp_path: Path):
+def test_pool_lends_each_slot_to_one_run_at_a_time(tmp_path: Path) -> None:
     pool = make_pool(tmp_path, 1)
     with pool.acquire(timeout=0) as (slot,):
         with pytest.raises(RunnerBusyError):
@@ -62,7 +62,7 @@ def test_pool_lends_each_slot_to_one_run_at_a_time(tmp_path: Path):
         assert slot_again == slot
 
 
-def test_pool_lends_several_slots_at_once(tmp_path: Path):
+def test_pool_lends_several_slots_at_once(tmp_path: Path) -> None:
     pool = make_pool(tmp_path, 3)
     with pool.acquire(timeout=0, count=2) as pair:
         assert len(set(pair)) == 2
@@ -75,7 +75,7 @@ def test_pool_lends_several_slots_at_once(tmp_path: Path):
         assert len(everything) == 3
 
 
-def test_pool_waits_for_slots_to_free_up(tmp_path: Path):
+def test_pool_waits_for_slots_to_free_up(tmp_path: Path) -> None:
     pool = make_pool(tmp_path, 2)
     held = threading.Event()
     release = threading.Event()
@@ -94,7 +94,7 @@ def test_pool_waits_for_slots_to_free_up(tmp_path: Path):
     holder.join()
 
 
-def test_two_grades_never_deadlock(tmp_path: Path):
+def test_two_grades_never_deadlock(tmp_path: Path) -> None:
     """Each grade takes its two slots together, so neither can starve."""
     pool = make_pool(tmp_path, 2)
     finished: list[int] = []
@@ -111,7 +111,7 @@ def test_two_grades_never_deadlock(tmp_path: Path):
     assert sorted(finished) == [1, 2]
 
 
-def test_compromised_slots_are_never_lent_again(tmp_path: Path):
+def test_compromised_slots_are_never_lent_again(tmp_path: Path) -> None:
     pool = make_pool(tmp_path, 2)
     with mock.patch("src.runner.slots.logger") as logger:
         with pytest.raises(SlotCompromisedError):

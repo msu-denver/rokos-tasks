@@ -29,6 +29,8 @@ from tests.e2e.support import (
     write_code,
 )
 
+pytestmark = pytest.mark.e2e
+
 ROOT = Path(__file__).resolve().parents[2]
 SEEDS = ROOT / "content/campaigns/seed"
 PONG = json.loads((SEEDS / "medium/pong.json").read_text("utf-8"))
@@ -58,7 +60,6 @@ def _run_id(browser: webdriver.Chrome) -> int:
 
 
 @requires_host_play
-@pytest.mark.e2e
 def test_pass_opens_the_next_stage_with_the_checkpoint(
     browser: webdriver.Chrome,
     live_server: str,
@@ -89,7 +90,6 @@ def test_pass_opens_the_next_stage_with_the_checkpoint(
 
 
 @requires_host_play
-@pytest.mark.e2e
 def test_saved_draft_wins_over_the_checkpoint(
     browser: webdriver.Chrome,
     live_server: str,
@@ -117,7 +117,6 @@ def test_saved_draft_wins_over_the_checkpoint(
 
 
 @requires_host_play
-@pytest.mark.e2e
 def test_fail_costs_a_life_and_keeps_the_code(
     browser: webdriver.Chrome,
     live_server: str,
@@ -140,7 +139,6 @@ def test_fail_costs_a_life_and_keeps_the_code(
 
 
 @requires_host_play
-@pytest.mark.e2e
 def test_failed_code_survives_a_reload(
     browser: webdriver.Chrome,
     live_server: str,
@@ -157,7 +155,6 @@ def test_failed_code_survives_a_reload(
 
 
 @requires_host_play
-@pytest.mark.e2e
 def test_clearing_the_last_stage_shows_victory(
     browser: webdriver.Chrome,
     live_server: str,
@@ -195,7 +192,6 @@ def test_clearing_the_last_stage_shows_victory(
 
 
 @requires_host_play
-@pytest.mark.e2e
 def test_losing_every_life_shows_game_over(
     browser: webdriver.Chrome,
     live_server: str,
@@ -258,7 +254,6 @@ def _console_expanded(browser: webdriver.Chrome) -> str:
 
 
 @requires_host_play
-@pytest.mark.e2e
 def test_tab_left_behind_reloads_instead_of_spending_a_life(
     browser: webdriver.Chrome,
     live_server: str,
@@ -286,7 +281,6 @@ def test_tab_left_behind_reloads_instead_of_spending_a_life(
 
 
 @requires_host_play
-@pytest.mark.e2e
 def test_old_page_reloads_instead_of_spending_a_life(
     browser: webdriver.Chrome,
     live_server: str,

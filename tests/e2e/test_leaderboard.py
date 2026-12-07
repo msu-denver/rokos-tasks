@@ -19,6 +19,8 @@ from tests.conftest import requires_host_play
 from tests.e2e.support import login_as, selector, win_beginner_run
 from tests.leaderboard_seed import add_player, add_run
 
+pytestmark = pytest.mark.e2e
+
 
 def _follow(browser: webdriver.Chrome, link_test_id: str) -> None:
     """Click a link on the current page once it can be clicked."""
@@ -46,7 +48,6 @@ def _cells(row: WebElement) -> dict[str, str]:
     }
 
 
-@pytest.mark.e2e
 def test_logged_out_visitor_reads_the_leaderboard(
     browser: webdriver.Chrome,
     live_server: str,
@@ -103,7 +104,6 @@ def test_logged_out_visitor_reads_the_leaderboard(
     assert easy.find_element(*selector("leaderboard-empty")).is_displayed()
 
 
-@pytest.mark.e2e
 def test_leaderboard_is_empty_before_anyone_wins(
     browser: webdriver.Chrome, live_server: str
 ) -> None:
@@ -118,7 +118,6 @@ def test_leaderboard_is_empty_before_anyone_wins(
     assert overall.find_elements(*selector("leaderboard-row")) == []
 
 
-@pytest.mark.e2e
 def test_start_screen_links_to_the_leaderboard(
     browser: webdriver.Chrome, live_server: str, db_session: Session
 ) -> None:
@@ -134,7 +133,6 @@ def test_start_screen_links_to_the_leaderboard(
 
 
 @requires_host_play
-@pytest.mark.e2e
 def test_winning_a_run_highlights_it_on_the_leaderboard(
     browser: webdriver.Chrome,
     live_server: str,
@@ -180,7 +178,6 @@ def test_winning_a_run_highlights_it_on_the_leaderboard(
 
 
 @requires_host_play
-@pytest.mark.e2e
 def test_winning_outside_the_top_twenty_shows_the_run_under_the_table(
     browser: webdriver.Chrome,
     live_server: str,
@@ -213,7 +210,6 @@ def test_winning_outside_the_top_twenty_shows_the_run_under_the_table(
     assert len(browser.find_elements(*selector("leaderboard-your-score"))) == 2
 
 
-@pytest.mark.e2e
 def test_phone_keeps_names_on_one_line_and_scrolls_the_table(
     browser: webdriver.Chrome,
     live_server: str,

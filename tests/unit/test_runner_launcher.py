@@ -31,12 +31,12 @@ def pipe_with(data: bytes) -> int:
     return read_end
 
 
-def test_parse_uid():
+def test_parse_uid() -> None:
     assert launcher.parse_uid("-") is None
     assert launcher.parse_uid("200001") == 200001
 
 
-def test_drop_privileges_refuses_root():
+def test_drop_privileges_refuses_root() -> None:
     with pytest.raises(LauncherError, match="root"):
         launcher.drop_privileges(0)
 
@@ -47,7 +47,7 @@ def test_drop_privileges_refuses_root():
 @mock.patch.object(launcher.os, "setgroups")
 def test_drop_privileges_clears_groups_then_switches(
     setgroups, setgid, setuid
-):
+) -> None:
     setuid.side_effect = [None, PermissionError]
     with (
         mock.patch.object(launcher.os, "getuid", return_value=200001),
@@ -63,7 +63,9 @@ def test_drop_privileges_clears_groups_then_switches(
 @mock.patch.object(launcher.os, "setuid")
 @mock.patch.object(launcher.os, "setgid")
 @mock.patch.object(launcher.os, "setgroups")
-def test_drop_privileges_detects_failed_switch(setgroups, setgid, setuid):
+def test_drop_privileges_detects_failed_switch(
+    setgroups, setgid, setuid
+) -> None:
     with mock.patch.object(launcher.os, "getuid", return_value=0):
         with pytest.raises(LauncherError, match="could not switch"):
             launcher.drop_privileges(200001)
@@ -73,7 +75,9 @@ def test_drop_privileges_detects_failed_switch(setgroups, setgid, setuid):
 @mock.patch.object(launcher.os, "setuid")
 @mock.patch.object(launcher.os, "setgid")
 @mock.patch.object(launcher.os, "setgroups")
-def test_drop_privileges_detects_reachable_root(setgroups, setgid, setuid):
+def test_drop_privileges_detects_reachable_root(
+    setgroups, setgid, setuid
+) -> None:
     with (
         mock.patch.object(launcher.os, "getuid", return_value=200001),
         mock.patch.object(launcher.os, "geteuid", return_value=200001),
@@ -83,7 +87,7 @@ def test_drop_privileges_detects_reachable_root(setgroups, setgid, setuid):
 
 
 @POSIX_ONLY
-def test_apply_limits_sets_every_cap():
+def test_apply_limits_sets_every_cap() -> None:
     import resource
 
     limits = {
@@ -109,7 +113,7 @@ def test_apply_limits_sets_every_cap():
 
 
 @POSIX_ONLY
-def test_apply_limits_can_leave_memory_unset():
+def test_apply_limits_can_leave_memory_unset() -> None:
     import resource
 
     limits = {
@@ -146,7 +150,7 @@ def test_linux_message_queue_limit_is_zero() -> None:
     setrlimit.assert_any_call(12, (0, 0))
 
 
-def test_read_code_leaves_the_first_input_in_the_pipe():
+def test_read_code_leaves_the_first_input_in_the_pipe() -> None:
     fd = pipe_with(b"11\nprint('hi')first input\n")
     try:
         assert launcher.read_code(fd, 100) == b"print('hi')"
@@ -164,7 +168,7 @@ def test_read_code_leaves_the_first_input_in_the_pipe():
         (b"1" * 30, "header is too long"),
     ],
 )
-def test_read_code_rejects_bad_messages(data: bytes, message: str):
+def test_read_code_rejects_bad_messages(data: bytes, message: str) -> None:
     fd = pipe_with(data)
     try:
         with pytest.raises(LauncherError, match=message):
@@ -173,7 +177,7 @@ def test_read_code_rejects_bad_messages(data: bytes, message: str):
         os.close(fd)
 
 
-def test_child_environment_is_bare(tmp_path: Path):
+def test_child_environment_is_bare(tmp_path: Path) -> None:
     assert launcher.child_environment(tmp_path) == {
         "PATH": launcher.CHILD_PATH,
         "HOME": str(tmp_path),
@@ -189,7 +193,7 @@ def test_prefer_oom_victim_writes_the_score(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("uid", ["200001", "-"])
-def test_start_program_execs_python_isolated(tmp_path: Path, uid: str):
+def test_start_program_execs_python_isolated(tmp_path: Path, uid: str) -> None:
     status_read, status_write = os.pipe()
     waiting_read, waiting_write = os.pipe()
     stdin = pipe_with(b"5\nx = 1")
@@ -235,7 +239,7 @@ def test_start_program_execs_python_isolated(tmp_path: Path, uid: str):
     assert env["HOME"] == str(tmp_path)
 
 
-def test_start_program_reports_setup_failure(tmp_path: Path):
+def test_start_program_reports_setup_failure(tmp_path: Path) -> None:
     status_read, status_write = os.pipe()
     argv = ["0", str(tmp_path), LIMITS.to_json(), str(status_write), "9"]
     result = launcher.start_program(argv)
@@ -247,7 +251,7 @@ def test_start_program_reports_setup_failure(tmp_path: Path):
 
 
 @POSIX_ONLY
-def test_clear_directory_removes_locked_folders(tmp_path: Path):
+def test_clear_directory_removes_locked_folders(tmp_path: Path) -> None:
     locked = tmp_path / "locked"
     (locked / "inner").mkdir(parents=True)
     (locked / "inner" / "file.txt").write_text("x")
@@ -259,7 +263,7 @@ def test_clear_directory_removes_locked_folders(tmp_path: Path):
     assert list(tmp_path.iterdir()) == []
 
 
-def test_reap_refuses_host_mode():
+def test_reap_refuses_host_mode() -> None:
     with pytest.raises(LauncherError, match="needs a sandbox uid"):
         launcher.reap_slot(["-", "/tmp", "210001"])
 
@@ -275,7 +279,7 @@ def test_reap_refuses_unsafe_uid_pairs(uid: str, reaper_uid: str) -> None:
 
 @pytest.mark.parametrize("mode", [0o000, 0o777])
 @POSIX_ONLY
-def test_reap_kills_as_the_slot_user(tmp_path: Path, mode: int):
+def test_reap_kills_as_the_slot_user(tmp_path: Path, mode: int) -> None:
     (tmp_path / "left.txt").write_text("x")
     tmp_path.chmod(mode)
     with (
@@ -331,7 +335,7 @@ def test_slot_process_scan_checks_real_and_saved_uids(tmp_path: Path) -> None:
         assert launcher.slot_has_processes(tmp_path, 200002, reaper_pid=4)
 
 
-def test_main_dispatches_and_rejects_bad_usage(capsys):
+def test_main_dispatches_and_rejects_bad_usage(capsys) -> None:
     with mock.patch.object(launcher, "start_program", return_value=7):
         assert launcher.main(["l", "run", "1", "d", "{}", "3", "4"]) == 7
     with mock.patch.object(launcher, "reap_slot", return_value=0):

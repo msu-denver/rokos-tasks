@@ -45,7 +45,7 @@ ECHO_CHECK = (
 
 
 @requires_host_play
-def test_pass_and_fail_verdicts(local_runner: str):
+def test_pass_and_fail_verdicts(local_runner: str) -> None:
     client = RunnerClient(local_runner)
     assert client.grade(ECHO, ECHO_CHECK)["verdict"] == "pass"
     failing = client.grade("input()\nprint('x')\ninput()\n", ECHO_CHECK)
@@ -53,7 +53,7 @@ def test_pass_and_fail_verdicts(local_runner: str):
 
 
 @requires_host_play
-def test_broken_check_script(local_runner: str):
+def test_broken_check_script(local_runner: str) -> None:
     with pytest.raises(CheckScriptBrokenError):
         RunnerClient(local_runner).grade(ECHO, "def check(game):\n    1 / 0\n")
 
@@ -82,14 +82,14 @@ def busy_runner(tmp_path: Path) -> Iterator[str]:
     thread.join()
 
 
-def test_busy_runner_is_unavailable(busy_runner: str):
+def test_busy_runner_is_unavailable(busy_runner: str) -> None:
     with mock.patch("src.business.runner_client.logger") as logger:
         with pytest.raises(RunnerUnavailableError, match="503"):
             RunnerClient(busy_runner).grade(ECHO, ECHO_CHECK)
     logger.error.assert_called_once()
 
 
-def test_unreachable_runner_is_unavailable():
+def test_unreachable_runner_is_unavailable() -> None:
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         free_port = probe.getsockname()[1]
@@ -151,7 +151,7 @@ def hang_up_server() -> Iterator[str]:
     thread.join(timeout=5)
 
 
-def test_dropped_connection_is_unavailable(hang_up_server: str):
+def test_dropped_connection_is_unavailable(hang_up_server: str) -> None:
     """A runner that hangs up mid-request is never the player's fault."""
     with pytest.raises(RunnerUnavailableError):
         RunnerClient(hang_up_server).grade(ECHO, ECHO_CHECK)
@@ -165,7 +165,7 @@ def test_dropped_connection_is_unavailable(hang_up_server: str):
         ConnectionResetError("reset"),
     ],
 )
-def test_broken_reply_is_unavailable(error: Exception):
+def test_broken_reply_is_unavailable(error: Exception) -> None:
     with mock.patch(
         "urllib.request.urlopen",
         side_effect=error,
@@ -174,7 +174,7 @@ def test_broken_reply_is_unavailable(error: Exception):
             RunnerClient("http://runner:9000").grade(ECHO, ECHO_CHECK)
 
 
-def test_client_timeout_covers_the_runner_worst_case():
+def test_client_timeout_covers_the_runner_worst_case() -> None:
     """A slow but valid verdict must arrive before the client gives up.
 
     The worst case is a full wait for two slots, the check script's whole

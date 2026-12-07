@@ -96,7 +96,7 @@ def grade(
 
 
 @POSIX_ONLY
-def test_program_that_follows_the_rules_passes(slots):
+def test_program_that_follows_the_rules_passes(slots) -> None:
     verdict = grade(slots, BALL_PROGRAM)
     elapsed = verdict.pop("elapsed_seconds")
     assert verdict == {
@@ -112,7 +112,7 @@ def test_program_that_follows_the_rules_passes(slots):
 
 
 @POSIX_ONLY
-def test_elapsed_time_is_only_the_programs_running(slots):
+def test_elapsed_time_is_only_the_programs_running(slots) -> None:
     """The verdict times the two programs, not the setup around them.
 
     The runner acquires its slots before grading, and reaping happens
@@ -126,7 +126,7 @@ def test_elapsed_time_is_only_the_programs_running(slots):
 
 
 @POSIX_ONLY
-def test_broken_rule_names_the_rule_turn_and_screen(slots):
+def test_broken_rule_names_the_rule_turn_and_screen(slots) -> None:
     moving = BALL_PROGRAM.replace(
         "    input()\n    draw()",
         ('    input()\n    print("....")\n    print(".OO.")'),
@@ -141,7 +141,7 @@ def test_broken_rule_names_the_rule_turn_and_screen(slots):
 
 
 @POSIX_ONLY
-def test_broken_rule_on_the_first_screen_is_turn_zero(slots):
+def test_broken_rule_on_the_first_screen_is_turn_zero(slots) -> None:
     verdict = grade(slots, "print('....')\nprint('.OO.')\n")
     assert (verdict["reason"], verdict["turn"]) == ("rule", 0)
     assert verdict["inputs"] == []
@@ -149,7 +149,7 @@ def test_broken_rule_on_the_first_screen_is_turn_zero(slots):
 
 
 @POSIX_ONLY
-def test_plain_script_that_prints_and_exits_passes(slots):
+def test_plain_script_that_prints_and_exits_passes(slots) -> None:
     """A normal `if __name__ == "__main__": main()` script is a program."""
     code = dedent(
         """
@@ -168,13 +168,13 @@ def test_plain_script_that_prints_and_exits_passes(slots):
 
 
 @POSIX_ONLY
-def test_check_script_sees_whether_the_program_finished(slots):
+def test_check_script_sees_whether_the_program_finished(slots) -> None:
     verdict = grade(slots, BALL_PROGRAM, STATIC_CHECK)
     assert verdict["rule"] == "Print the board and exit."
 
 
 @POSIX_ONLY
-def test_input_after_the_program_exits_fails_as_exited(slots):
+def test_input_after_the_program_exits_fails_as_exited(slots) -> None:
     verdict = grade(slots, "print('....')\nprint('.O..')\n")
     assert verdict["reason"] == "exited"
     assert verdict["inputs"] == ["q"]
@@ -182,7 +182,7 @@ def test_input_after_the_program_exits_fails_as_exited(slots):
 
 
 @POSIX_ONLY
-def test_crash_fails_with_the_traceback(slots):
+def test_crash_fails_with_the_traceback(slots) -> None:
     code = "print('.O..')\ninput()\nraise ValueError('bad paddle')\n"
     verdict = grade(slots, code)
     assert verdict["reason"] == "crashed"
@@ -192,7 +192,7 @@ def test_crash_fails_with_the_traceback(slots):
 
 
 @POSIX_ONLY
-def test_crash_before_the_first_screen_fails(slots):
+def test_crash_before_the_first_screen_fails(slots) -> None:
     verdict = grade(slots, "raise ValueError('no board')\n")
     assert (verdict["reason"], verdict["turn"]) == ("crashed", 0)
     assert verdict["last_screen"] is None
@@ -200,7 +200,7 @@ def test_crash_before_the_first_screen_fails(slots):
 
 
 @POSIX_ONLY
-def test_infinite_loop_fails_with_a_timeout(slots):
+def test_infinite_loop_fails_with_a_timeout(slots) -> None:
     limits = SandboxLimits(memory_bytes=None, turn_seconds=0.5)
     code = "print('.O..')\ninput()\nwhile True:\n    pass\n"
     verdict = grade(slots, code, limits=limits)
@@ -208,7 +208,7 @@ def test_infinite_loop_fails_with_a_timeout(slots):
 
 
 @POSIX_ONLY
-def test_check_script_sees_frames_only(slots):
+def test_check_script_sees_frames_only(slots) -> None:
     """The check script can't find the player's code anywhere it looks."""
     snoop = dedent(
         """
@@ -235,7 +235,9 @@ def test_check_script_sees_frames_only(slots):
     ],
 )
 @POSIX_ONLY
-def test_broken_check_script_is_a_check_error(slots, broken_script: str):
+def test_broken_check_script_is_a_check_error(
+    slots, broken_script: str
+) -> None:
     limits = SandboxLimits(memory_bytes=None, turn_seconds=0.5)
     with pytest.raises(CheckScriptError) as error:
         grade(slots, BALL_PROGRAM, broken_script, limits)
@@ -243,7 +245,9 @@ def test_broken_check_script_is_a_check_error(slots, broken_script: str):
 
 
 @POSIX_ONLY
-def test_check_script_that_plays_forever_is_stopped(slots, monkeypatch):
+def test_check_script_that_plays_forever_is_stopped(
+    slots, monkeypatch
+) -> None:
     monkeypatch.setattr("src.runner.grading.MAX_TURNS", 3)
     endless = "def check(game):\n    while True:\n        game.send()\n"
     with pytest.raises(CheckScriptError, match="too long"):
@@ -254,12 +258,12 @@ def test_check_script_that_plays_forever_is_stopped(slots, monkeypatch):
     "screen",
     ["not json", "[1]", '{"send": 5}', '{"send": "a\\nb"}', '{"done": 1}'],
 )
-def test_bad_check_messages_are_rejected(screen: str):
+def test_bad_check_messages_are_rejected(screen: str) -> None:
     with pytest.raises(CheckScriptError):
         parse_check_request(screen)
 
 
-def test_good_check_messages_are_accepted():
+def test_good_check_messages_are_accepted() -> None:
     assert parse_check_request('{"send": "q"}') == {"send": "q"}
     assert parse_check_request('{"done": true, "rule": null}') == {
         "done": True,
@@ -267,13 +271,13 @@ def test_good_check_messages_are_accepted():
     }
 
 
-def test_harness_program_embeds_the_script():
+def test_harness_program_embeds_the_script() -> None:
     program = harness_program("def check(game):\n    pass\n")
     assert program.rstrip().endswith("run('def check(game):\\n    pass\\n')")
     assert "class Game" in program
 
 
-def test_screen_reply_carries_the_finished_flag():
+def test_screen_reply_carries_the_finished_flag() -> None:
     assert json.loads(screen_reply("a\nb", True)) == {
         "screen": "a\nb",
         "finished": True,

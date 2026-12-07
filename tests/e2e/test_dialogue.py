@@ -22,6 +22,8 @@ from tests.e2e.support import (
     write_code,
 )
 
+pytestmark = pytest.mark.e2e
+
 DIALOGUE = yaml.safe_load(DEFAULT_DIALOGUE_PATH.read_text(encoding="utf-8"))
 
 CRASH = "raise ValueError('test crash')\n"
@@ -47,7 +49,6 @@ def _wait_for_lines(browser: webdriver.Chrome, count: int) -> list[str]:
 
 
 @requires_host_play
-@pytest.mark.e2e
 def test_dialogue_reacts_to_failures_and_progression(
     browser: webdriver.Chrome,
     live_server: str,
@@ -110,7 +111,6 @@ def test_dialogue_reacts_to_failures_and_progression(
 
 
 @requires_host_play
-@pytest.mark.e2e
 def test_crash_dialogue_and_defeat(
     browser: webdriver.Chrome,
     live_server: str,

@@ -27,6 +27,8 @@ from tests.e2e.support import (
     write_code,
 )
 
+pytestmark = pytest.mark.e2e
+
 BEGINNER_LIMIT = timedelta(minutes=Difficulty.BEGINNER.minutes_per_stage)
 LIMIT_SECONDS = int(BEGINNER_LIMIT.total_seconds())
 
@@ -57,7 +59,6 @@ def _lives(browser: webdriver.Chrome) -> str:
     return lives.get_attribute("aria-label")
 
 
-@pytest.mark.e2e
 def test_countdown_survives_a_reload(
     browser: webdriver.Chrome,
     live_server: str,
@@ -74,7 +75,6 @@ def test_countdown_survives_a_reload(
     assert LIMIT_SECONDS - 70 <= left <= LIMIT_SECONDS - 60
 
 
-@pytest.mark.e2e
 def test_current_stage_cell_drains(
     browser: webdriver.Chrome,
     live_server: str,
@@ -93,7 +93,6 @@ def test_current_stage_cell_drains(
     assert 0.45 < float(heat) <= 0.5
 
 
-@pytest.mark.e2e
 def test_expired_stage_costs_a_life_when_opened(
     browser: webdriver.Chrome,
     live_server: str,
@@ -118,7 +117,6 @@ def test_expired_stage_costs_a_life_when_opened(
 
 
 @requires_host_play
-@pytest.mark.e2e
 def test_code_is_submitted_at_zero(
     browser: webdriver.Chrome,
     live_server: str,
@@ -154,7 +152,6 @@ def _set_time_left(browser: webdriver.Chrome, seconds: int) -> None:
     WebDriverWait(browser, 10).until(lambda _driver: timer.text == expected)
 
 
-@pytest.mark.e2e
 @pytest.mark.parametrize(
     "tier,pressure_share,critical",
     [
@@ -236,7 +233,6 @@ def _escalation_messages(browser: webdriver.Chrome, event: str) -> list[str]:
 
 
 @requires_host_play
-@pytest.mark.e2e
 def test_escalation_dialogue_once_per_stage(
     browser: webdriver.Chrome,
     live_server: str,
@@ -309,7 +305,6 @@ def test_escalation_dialogue_once_per_stage(
     assert next_critical[0] != next_critical[1]
 
 
-@pytest.mark.e2e
 def test_clock_jump_posts_both_escalation_reactions(
     browser: webdriver.Chrome,
     live_server: str,
@@ -330,7 +325,6 @@ def test_clock_jump_posts_both_escalation_reactions(
     assert len(_escalation_messages(browser, "critical")) == 1
 
 
-@pytest.mark.e2e
 def test_escalation_visual_styles_and_reduced_motion(
     browser: webdriver.Chrome,
     live_server: str,
@@ -451,7 +445,6 @@ def test_escalation_visual_styles_and_reduced_motion(
     assert browser.find_element(*selector("game-prompt")).is_displayed()
 
 
-@pytest.mark.e2e
 def test_dialogue_scrolls_without_moving_prompt(
     browser: webdriver.Chrome,
     live_server: str,
@@ -548,7 +541,6 @@ def _assert_expiration_feedback(browser: webdriver.Chrome) -> None:
         assert not browser.find_element(*selector(test_id)).is_displayed()
 
 
-@pytest.mark.e2e
 @pytest.mark.parametrize("tier", ["beginner", "hard"])
 def test_expiration_on_final_life_shows_feedback(
     browser: webdriver.Chrome,

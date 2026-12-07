@@ -22,7 +22,7 @@ def write(path: Path, text: str) -> Path:
     return path
 
 
-def test_good_python_header_has_no_problems(tmp_path: Path):
+def test_good_python_header_has_no_problems(tmp_path: Path) -> None:
     path = write(
         tmp_path / "good.py", GOOD_PYTHON_HEADER.format(name="good.py")
     )
@@ -30,7 +30,7 @@ def test_good_python_header_has_no_problems(tmp_path: Path):
     assert header_problems(path) == []
 
 
-def test_empty_file_is_skipped(tmp_path: Path):
+def test_empty_file_is_skipped(tmp_path: Path) -> None:
     path = write(tmp_path / "__init__.py", "")
 
     assert header_problems(path) == []
@@ -54,11 +54,11 @@ def test_empty_file_is_skipped(tmp_path: Path):
         ),
     ],
 )
-def test_non_python_headers_are_accepted(tmp_path: Path, name, text):
+def test_non_python_headers_are_accepted(tmp_path: Path, name, text) -> None:
     assert header_problems(write(tmp_path / name, text)) == []
 
 
-def test_missing_opener_is_reported(tmp_path: Path):
+def test_missing_opener_is_reported(tmp_path: Path) -> None:
     path = write(tmp_path / "bad.py", "import os\n")
 
     assert header_problems(path) == [
@@ -66,7 +66,7 @@ def test_missing_opener_is_reported(tmp_path: Path):
     ]
 
 
-def test_static_page_needs_a_comment_header(tmp_path: Path):
+def test_static_page_needs_a_comment_header(tmp_path: Path) -> None:
     path = write(tmp_path / "page.html", "<!doctype html>\n<html></html>")
 
     assert header_problems(path) == [
@@ -74,7 +74,7 @@ def test_static_page_needs_a_comment_header(tmp_path: Path):
     ]
 
 
-def test_missing_author_is_reported(tmp_path: Path):
+def test_missing_author_is_reported(tmp_path: Path) -> None:
     path = write(
         tmp_path / "bad.py",
         '"""\nFile: bad.py\nDescription: Does a thing.\n"""\n',
@@ -83,7 +83,7 @@ def test_missing_author_is_reported(tmp_path: Path):
     assert header_problems(path) == [f"{path}: header is missing 'Author(s):'"]
 
 
-def test_wrong_file_name_is_reported(tmp_path: Path):
+def test_wrong_file_name_is_reported(tmp_path: Path) -> None:
     path = write(
         tmp_path / "real.py", GOOD_PYTHON_HEADER.format(name="other.py")
     )
@@ -91,7 +91,7 @@ def test_wrong_file_name_is_reported(tmp_path: Path):
     assert header_problems(path) == [f"{path}: 'File:' should be 'real.py'"]
 
 
-def test_find_source_files_only_checks_known_folders(tmp_path: Path):
+def test_find_source_files_only_checks_known_folders(tmp_path: Path) -> None:
     inside = write(tmp_path / "src" / "a.py", "")
     write(tmp_path / "docs" / "b.py", "")
     write(tmp_path / "src" / "notes.md", "")
@@ -100,14 +100,14 @@ def test_find_source_files_only_checks_known_folders(tmp_path: Path):
     assert find_source_files(tmp_path) == [deployed, inside]
 
 
-def test_main_returns_zero_when_all_headers_are_fine(tmp_path, capsys):
+def test_main_returns_zero_when_all_headers_are_fine(tmp_path, capsys) -> None:
     write(tmp_path / "src" / "ok.py", GOOD_PYTHON_HEADER.format(name="ok.py"))
 
     assert main(tmp_path) == 0
     assert "All source file headers OK." in capsys.readouterr().out
 
 
-def test_main_returns_one_and_lists_problems(tmp_path, capsys):
+def test_main_returns_one_and_lists_problems(tmp_path, capsys) -> None:
     write(tmp_path / "tests" / "bad.py", "x = 1\n")
 
     assert main(tmp_path) == 1
