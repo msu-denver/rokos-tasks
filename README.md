@@ -448,43 +448,84 @@ Source: [uml/class.wsd](uml/class.wsd). Class responsibilities: [roadmap §14.3]
 Every change passes the same gates:
 
 - **`make check` before every PR:** Ruff lint and format, pycodestyle, the file-header check, seed-campaign validation, and the full test suite under coverage (fails below 90%). Tests always run with `LLM_MODE=fake`.
-- **GitHub Actions CI:** every push and pull request to `dev` or `main` runs the same checks as `make check` on Linux, as parallel jobs whose coverage is combined for the 90% gate, and builds the Docker images. Two more checks guard pull requests: the PR format check (Manual Testing has one sentence and one screenshot) and only-`dev`-into-`main`.
+- **GitHub Actions CI:** Every push and non-draft pull request to `dev` or `main` runs the same checks as `make check` on Linux using parallel jobs. Coverage results are combined to enforce the 90% minimum threshold. CI also builds the Docker images and generates the HTML coverage report.
 - **Unit tests** (`tests/unit/`): services and helpers in isolation, with fakes in place of the database and the runner.
 - **Integration tests on PostgreSQL** (`tests/integration/`): routes and repositories against a real PostgreSQL test database (`rokos_test`), including the row locks that keep concurrent submits and run starts safe.
 - **Sandbox tests** (`tests/runner/`): hostile programs (fork bombs, memory bombs, network access, reading secrets) against the real runner container.
 - **Selenium end-to-end tests** (`tests/e2e/`): headless Chrome plays the game like a player would (table below).
 - **Manual testing in every PR:** the author's one-sentence `## Manual Testing` and screenshot. The reviewer pulls the branch, tries it, and adds a one-line `## Testing` section to the review.
 
+
 ### Selenium Coverage
 
 | Story | Test file | What it checks |
 | --- | --- | --- |
-| US1, US2 | `test_register.py`, `test_login_logout.py` | Registering, duplicate-name errors, logging in and out, protected pages |
-| US3, US4 | `test_start_run.py` | Choosing a tier, confirming before replacing a run, the empty editor and saved drafts |
-| US5 | `test_run.py` | Running Python in the browser: typed input, key presses, timeouts, tracebacks, Stop |
-| US6 | `test_submit.py` | A pass, a broken rule named in the verdict, the busy Submit button |
-| US7 | `test_progression.py` | A pass opens the next stage, a fail costs a life, victory and game over |
-| US8 | `test_timer.py` | The countdown survives a reload, the stage cell drains, an expired stage costs a life, auto-submit at 00:00 |
-| — | `test_console.py`, `test_home_page.py` | The resizable console; the home page loads |
+| US1, US2 | `test_register.py`, `test_login_logout.py` | Registration, duplicate-name errors, logging in and out, and protected pages |
+| US3, US4 | `test_start_run.py` | Difficulty selection, confirmation before replacing a run, empty editor, saved drafts, and editor functionality |
+| US5 | `test_run.py` | Browser-based Python execution, typed input, keyboard controls, Pong board rendering, timeouts, tracebacks, Stop, and Run/Submit consistency |
+| US6 | `test_submit.py` | Successful submissions, failed submissions, rule violations, and Submit controls |
+| US7 | `test_progression.py` | Stage progression, checkpoints, life deductions, victory, and game over |
+| US8 | `test_timer.py` | Countdown persistence, stage bar depletion, expired stages, life deductions, and automatic submission |
+| US9 | `test_leaderboard.py` | Public leaderboard access, empty state, navigation, ranking, player highlighting, and responsive layout |
+| US10 | `test_dialogue.py` | Overlord reactions to failures, stage progression, program crashes, and defeat |
+| US11 | `test_start_run.py` | Starting and opening a generated campaign through the application |
+| — | `test_console.py`, `test_home_page.py` | Resizable console and home page functionality |
 
-Tests that run programs on the host need Linux or macOS, so they're skipped on
-Windows; CI runs them.
+Tests that run programs on the host need Linux or macOS, so they are skipped on Windows; CI runs them.
+
+
+### Manual Testing Results
+
+Manual testing supplemented automated testing throughout development. Developers and peer reviewers verified application functionality and documented their results in GitHub pull requests.
+
+See the [Manual Testing Report](scrum/manual-testing.md) for detailed testing procedures, dates, testers, expected and actual outcomes, pass/fail results, comments, and supporting screenshots.
 
 ### White-Box Test: Grading Verdict Logic
 
-- **Tests:** `GradingService` verdict logic, designed from its branches (pass, broken rule, crash with traceback, per-turn timeout, whole-run timeout, broken check script, runner unavailable, stop at first failure).
-- **Location:** `tests/unit/test_grading_service.py` (`@pytest.mark.whitebox`)
-- **Outcome:** _TBD_
+
+- **Purpose:** Verify the internal verdict and normalization logic used by `GradingService` to translate runner responses into feedback displayed to the player.
+- **Tests:** Successful verdicts, rule violations, failure reason mappings, fallback messages, traceback normalization, and safe defaults for missing response fields. Test cases were designed using knowledge of the internal implementation and its conditional branches.
+- **Location:** [`tests/unit/test_grading_service.py`](tests/unit/test_grading_service.py) — `test_verdict_and_normalization_logic` (`@pytest.mark.whitebox`).
+- **Outcome:** PASS (run 2026-12-05). All assertions passed in 0.02 seconds. The grading verdict and normalization logic produced the expected results for every scenario exercised by the test. No defects were identified within the tested scope.
+
 
 ### Black-Box Test: Score Calculation
 
-- **Tests:** `ScoreCalculator` against the [scoring rules](docs/game-design.md#33-deterministic-leaderboard-scoring) only, using equivalence classes and boundaries (0 or full time left, 0 lives, each multiplier, failed campaign = 0).
-- **Location:** `tests/unit/test_score_calculator.py` (`@pytest.mark.blackbox`)
-- **Outcome:** 25 cases, all pass (run 2026-12-03). They cover 0 and full time left, every multiplier, the countdown at and past the limit, 0, 1, and 4 lives, a won campaign's total, a failed campaign scoring 0, and negative inputs being rejected. No defect was found.
+- **Purpose:** Verify that `ScoreCalculator` produces correct scores according to the documented [scoring rules](docs/game-design.md#33-deterministic-leaderboard-scoring), without relying on knowledge of its internal implementation.
+- **Tests:** Stage points across all six difficulty levels, remaining time calculations, survival bonuses, successful campaign totals, failed campaigns scoring zero, and negative-input handling. Test cases use equivalence partitioning and boundary value analysis.
+- **Location:** [`tests/unit/test_score_calculator.py`](tests/unit/test_score_calculator.py) (`@pytest.mark.blackbox`).
+- **Outcome:** PASS (run 2026-12-05). All 25 test cases passed in 0.02 seconds, with no failures or skipped tests. All scoring scenarios and input validation checks exercised by the tests produced the expected results. No defects were identified within the tested scope.
 
 ### Coverage
 
-Generated by `make coverage` (Python's `coverage` tool). Report: [htmlcov/](htmlcov/). Overall: _TBD_.
+Code coverage is measured using Python's `coverage` tool. Although the project requirements do not specify a minimum coverage percentage, our team established a minimum threshold of 90%, consistent with our previous software development project.
+
+Following the integration of all required user stories, the automated verification suite passed through GitHub Actions CI using `LLM_MODE=fake`. Test coverage was combined across five parallel testing jobs.
+
+| Metric | Result |
+| --- | --- |
+| Verification date | December 6, 2026 (MST) |
+| Environment | GitHub Actions — Linux |
+| Python version | 3.13 |
+| Verified commit | `2346a61` |
+| Tests passed | 1,319 |
+| Tests failed | 0 |
+| Tests skipped | 0 |
+| Statements measured | 4,009 |
+| Missed statements | 25 |
+| Branches measured | 780 |
+| Partial branches | 12 |
+| Files with complete coverage | 73 |
+| Minimum required coverage | 90% |
+| Overall code coverage | **99%** |
+
+All automated testing, linting, formatting, source header, dialogue validation, campaign validation, and Docker build checks passed.
+
+The final integrated testing results exceeded the team's minimum coverage requirement by nine percentage points.
+
+**Verification:** [GitHub Actions CI Results](https://github.com/msu-denver/rokos-tasks/actions/runs/47743987276)
+
+**Coverage report:** [htmlcov/index.html](htmlcov/index.html)
 
 ## Deployment
 
