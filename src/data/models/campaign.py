@@ -1,7 +1,8 @@
 """
 File: campaign.py
-Description: SQLAlchemy models for campaigns and their stages.
-Author(s): Tyler Black, Steph Rivera
+Description: SQLAlchemy models for campaigns and their stages, with the
+    status and source values and the content hash they store.
+Author(s): Tyler Black, Steph Rivera, Richard Hall
 """
 
 import hashlib

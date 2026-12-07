@@ -22,6 +22,7 @@ from src.business.campaigns.check_runner import (  # noqa: E402
 from src.business.campaigns.paths import (  # noqa: E402
     GENERATED_DIR,
     SEED_DIR,
+    in_seed_folder,
 )
 from src.business.campaigns.runner_player import (  # noqa: E402
     RunnerCheckPlayer,
@@ -51,7 +52,7 @@ def is_generated(path: Path) -> bool:
     machine; anything else might hold LLM-written code, so it plays in
     the runner.
     """
-    return SEED_DIR.resolve() not in path.resolve().parents
+    return not in_seed_folder(path)
 
 
 def runner_player(transport: RunnerTransport) -> CheckPlayer:
