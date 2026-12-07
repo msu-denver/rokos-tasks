@@ -94,7 +94,6 @@ class TestSeedLoader:
         initial_id = initial.id
         assert initial.title == "Ball Board"
 
-        # Edit title and re-save
         data["title"] = "Updated Ball Board Title"
         temp_file.write_text(json.dumps(data), encoding="utf-8")
 
@@ -283,7 +282,6 @@ class TestSeedLoader:
         assert len(loaded) == 1
         assert loaded[0].slug == "beginner/c1"
 
-        # Empty directory returns empty list
         assert loader.load_directory(tmp_path / "empty_dir") == []
 
     def test_seed_folder_refuses_links(

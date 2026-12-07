@@ -72,12 +72,10 @@ class CampaignRepository(BaseRepository[Campaign]):
         incoming_by_num = {stage.number: stage for stage in campaign.stages}
         existing_by_num = {stage.number: stage for stage in existing.stages}
 
-        # Remove stages whose numbers no longer exist in incoming campaign
         for stage in list(existing.stages):
             if stage.number not in incoming_by_num:
                 existing.stages.remove(stage)
 
-        # Update existing stages in place or append newly added stages
         for number, incoming_stage in incoming_by_num.items():
             if number in existing_by_num:
                 current_stage = existing_by_num[number]

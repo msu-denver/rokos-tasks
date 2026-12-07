@@ -303,7 +303,6 @@ class GameService:
         deadline = self.stage_deadline(run)
         grace = AUTO_SUBMIT_GRACE if auto else timedelta(0)
         if arrived > deadline + grace:
-            # Too late: the stage times out without running the code.
             verdict = STAGE_TIMEOUT
         else:
             verdict = self._grading.grade(user_id, run_id, code)
