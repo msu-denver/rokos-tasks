@@ -16,6 +16,7 @@ from src.business.dialogue_service import (
     DialogueService,
     DialogueValidationError,
     event_for_verdict,
+    load_default_dialogue,
 )
 from src.business.game_service import STAGE_TIMEOUT
 from src.business.grading_service import (
@@ -39,17 +40,15 @@ EVENTS = (
 )
 
 
-@pytest.mark.parametrize("event", EVENTS)
-def test_every_event_has_multiple_lines(event: str) -> None:
-    data = yaml.safe_load(DEFAULT_DIALOGUE_PATH.read_text(encoding="utf-8"))
-
-    assert event in data
-    assert len(set(data[event])) >= 2
+@pytest.fixture(scope="module")
+def dialogue_data() -> dict:
+    """Return the shipped dialogue file, parsed once. Don't change it."""
+    return yaml.safe_load(DEFAULT_DIALOGUE_PATH.read_text(encoding="utf-8"))
 
 
 @pytest.mark.parametrize("event", EVENTS)
 def test_line_for_does_not_repeat(event: str) -> None:
-    service = DialogueService()
+    service = load_default_dialogue()
     last_line = service.line_for(event)
 
     for _ in range(50):
@@ -59,11 +58,12 @@ def test_line_for_does_not_repeat(event: str) -> None:
 
 
 @pytest.mark.parametrize("event", EVENTS)
-def test_line_for_returns_event_content(event: str) -> None:
-    service = DialogueService()
-    data = yaml.safe_load(DEFAULT_DIALOGUE_PATH.read_text(encoding="utf-8"))
+def test_line_for_returns_event_content(
+    event: str, dialogue_data: dict
+) -> None:
+    service = load_default_dialogue()
 
-    assert service.line_for(event) in data[event]
+    assert service.line_for(event) in dialogue_data[event]
 
 
 def test_unknown_event_raises_error() -> None:
