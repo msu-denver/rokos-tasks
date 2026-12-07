@@ -49,12 +49,12 @@ class TestDifficultyTiers:
             "expected_multiplier",
         ),
         [
-            (Difficulty.BEGINNER, 2, 4, 4, 1.0),
-            (Difficulty.EASY, 3, 5, 3, 1.25),
-            (Difficulty.MEDIUM, 3, 6, 3, 1.5),
-            (Difficulty.HARD, 4, 7, 3, 2.0),
-            (Difficulty.EXPERT, 5, 8, 2, 2.5),
-            (Difficulty.IMPOSSIBLE, 5, 8, 1, 3.0),
+            (Difficulty.BEGINNER, 2, 6, 4, 1.0),
+            (Difficulty.EASY, 3, 7, 3, 1.25),
+            (Difficulty.MEDIUM, 3, 11, 3, 1.5),
+            (Difficulty.HARD, 4, 13, 3, 2.0),
+            (Difficulty.EXPERT, 5, 15, 2, 2.5),
+            (Difficulty.IMPOSSIBLE, 5, 20, 1, 3.0),
         ],
     )
     def test_tier_rules_match_game_design(

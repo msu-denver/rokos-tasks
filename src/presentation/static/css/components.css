@@ -270,6 +270,31 @@ surface glint.
       var(--bevel-dark);
 }
 
+/* Admin budget readouts: label left, mono value right */
+.budget-readouts {
+  margin: 0 0 var(--space-6);
+}
+
+.budget-readout {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-2) 0;
+  border-bottom: var(--border-1) solid var(--line);
+}
+
+.budget-readout dt {
+  font-size: var(--text-12);
+  color: var(--muted);
+}
+
+.budget-readout dd {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-14);
+  color: var(--ink-strong);
+}
+
 /* Form fields and labels */
 label,
 .form-label {
@@ -792,14 +817,16 @@ a:hover {
 }
 
 .stage-bar-cell--current {
-   background: linear-gradient(
-    to right,
-    var(--cyan) calc(var(--heat, 1) * 100%),
-    color-mix(in srgb, var(--muted) 30%, transparent) 0
-  );
+  --heat-from: var(--cyan);
+  --heat-to: var(--cyan);
+  --heat-glow: var(--glow-cyan);
+  background:
+    linear-gradient(to right, var(--heat-from), var(--heat-to))
+      left center / calc(var(--heat, 1) * 100%) 100% no-repeat,
+    color-mix(in srgb, var(--muted) 30%, transparent);
   box-shadow:
-    0 0 var(--glow-tight) var(--glow-cyan),
-    0 0 var(--glow-wide) var(--glow-cyan);
+    0 0 var(--glow-tight) var(--heat-glow),
+    0 0 var(--glow-wide) var(--heat-glow);
 }
 
 /* Stage workspace: the two floating windows */
@@ -953,7 +980,9 @@ Wide output scrolls in the body instead of widening the window.
 
 .game-verdict[hidden],
 .game-verdict-heading[hidden],
-.game-verdict-code[hidden] {
+.game-verdict-reason[hidden],
+.game-verdict-code[hidden],
+.game-verdict-screen[hidden] {
   display: none;
 }
 
@@ -977,10 +1006,23 @@ Wide output scrolls in the body instead of widening the window.
 
 .game-verdict-code {
   margin: 0;
+  min-inline-size: 0;
   font-family: var(--font-mono);
   font-size: var(--text-12);
   color: var(--ink);
   white-space: pre;
+  overflow-x: auto;
+}
+
+/* Inside the console, the body owns horizontal scrolling. */
+.game-console-body .game-verdict-code {
+  overflow-x: visible;
+}
+
+.game-verdict-screen {
+  display: grid;
+  min-inline-size: 0;
+  gap: var(--space-1);
 }
 
 /* Python initialization failure. */
@@ -1213,6 +1255,7 @@ Wide output scrolls in the body instead of widening the window.
   overflow: hidden;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   align-items: end;
   gap: var(--space-4);
   block-size: calc(var(--grid-size) * 2.5);
@@ -1321,9 +1364,34 @@ Wide output scrolls in the body instead of widening the window.
 
 .overlord-dialog {
   align-self: start;
+  min-inline-size: 0;
+  min-block-size: 0;
   margin: 0;
-  padding: var(--space-4) 0 0;
+  padding: var(--space-4) 0;
   list-style: none;
+  color: var(--muted);
+  font-family: var(--font-body);
+  font-size: var(--text-14);
+  overflow-wrap: anywhere;
+}
+
+.overlord-stage .overlord-dialog {
+  align-self: stretch;
+  overflow-y: auto;
+  overflow-anchor: none;
+  scrollbar-color: var(--muted) transparent;
+  scrollbar-width: thin;
+}
+
+.overlord-dialog li + li {
+  margin-block-start: var(--space-3);
+}
+
+.overlord-stage .overlord-dialog--scrolled:not(:focus-within) {
+  mask-image: linear-gradient(
+    transparent,
+    var(--ink) var(--space-6)
+  );
 }
 
 /* The prompt: pinned under the Overlord, always visible */
@@ -1463,6 +1531,104 @@ its space, while the Overlord's stage gives way first.
   }
 }
 
+/* US10: Overlord escalation by remaining stage time */
+
+.page-game[data-escalation="pressure"] .game-timer {
+  color: var(--magenta);
+}
+
+.page-game[data-escalation="pressure"] .overlord-dialog li:last-child {
+  color: var(--magenta);
+  font-weight: 600;
+}
+
+.page-game[data-escalation="pressure"] .stage-bar-cell--current {
+  --heat-from: var(--cyan);
+  --heat-to: var(--magenta);
+  --heat-glow: var(--glow-magenta);
+}
+
+.page-game[data-escalation="pressure"] .overlord-visor {
+  fill: var(--magenta);
+  filter: drop-shadow(0 0 var(--glow-tight) var(--magenta));
+}
+
+.page-game[data-escalation="pressure"] .overlord-scan {
+  fill: var(--magenta-hot);
+}
+
+/* Critical warning colors and interface effects. */
+
+.page-game[data-escalation="critical"] .game-timer {
+  color: var(--red);
+  animation: critical-pulse var(--critical-pulse-period)
+    ease-in-out infinite;
+}
+
+.page-game[data-escalation="critical"] .overlord-dialog li:last-child {
+  color: var(--red);
+  font-family: var(--font-shout);
+  text-transform: uppercase;
+  text-shadow:
+    calc(-1 * var(--anaglyph-offset-sm)) 0 var(--anaglyph-cyan),
+    var(--anaglyph-offset-sm) 0 var(--red);
+  animation: critical-glitch var(--critical-glitch-duration) ease-out;
+}
+
+.page-game[data-escalation="critical"] .stage-bar-cell--current {
+  --heat-from: var(--magenta);
+  --heat-to: var(--red);
+  --heat-glow: var(--glow-red);
+}
+
+.page-game[data-escalation="critical"] .overlord-visor {
+  fill: var(--red);
+  filter: drop-shadow(0 0 var(--glow-tight) var(--red));
+}
+
+.page-game[data-escalation="critical"] .overlord-scan {
+  fill: color-mix(in srgb, var(--red), var(--ink-strong));
+}
+
+.page-game[data-escalation="critical"] .game-actions .btn-primary::before,
+.page-game[data-escalation="critical"] .game-actions .btn-primary::after {
+  background: var(--red);
+}
+
+.page-game[data-escalation="critical"] .game-actions .btn-primary:not(:disabled) {
+  animation: critical-pulse var(--critical-pulse-period)
+    ease-in-out infinite;
+}
+
+/* Non-interactive critical warning along the screen edges. */
+
+.page-game[data-escalation="critical"]::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  box-shadow: inset 0 0 var(--glow-wide) var(--glow-red);
+}
+
+@keyframes critical-pulse {
+  0%, 100% {
+    filter: drop-shadow(0 0 var(--glow-tight) var(--glow-red));
+  }
+
+  50% {
+    filter: drop-shadow(0 0 var(--glow-wide) var(--glow-red));
+  }
+}
+
+@keyframes critical-glitch {
+  50% {
+    text-shadow:
+      var(--anaglyph-offset) 0 var(--anaglyph-cyan),
+      calc(-1 * var(--anaglyph-offset)) 0 var(--red);
+  }
+}
+
 /* Motion accessibility preferences */
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -1481,5 +1647,15 @@ its space, while the Overlord's stage gives way first.
   .tier-badge--impossible,
   .overlord-scan {
     animation: none;
+  }
+
+  .page-game[data-escalation="critical"] .game-timer,
+  .page-game[data-escalation="critical"] .overlord-dialog li:last-child,
+  .page-game[data-escalation="critical"] .game-actions .btn-primary:not(:disabled) {
+    animation: none;
+  }
+
+  .page-game[data-escalation="critical"] .overlord-dialog li:last-child {
+    text-shadow: none;
   }
 }

@@ -3,7 +3,7 @@ File: test_run.py
 Description: Selenium coverage for Run (US5): local Python execution,
     interactive input, automatic turns, stopping, exception handling,
     timeout recovery, screen formatting, and Submit coordination.
-Author(s): Steph Rivera
+Author(s): Steph Rivera, Tyler Black
 """
 
 import json
@@ -23,9 +23,18 @@ from sqlalchemy.orm import Session
 from src.data.models.campaign import Stage
 from src.data.models.game_run import GameRun
 from tests.conftest import requires_host_play
-from tests.e2e.support import selector, start_run, write_code
+from tests.e2e.support import PASS_LINES, selector, start_run, write_code
 
 pytestmark = pytest.mark.e2e
+
+WORKER_SOURCE = (
+    Path(__file__).resolve().parents[2]
+    / "src"
+    / "presentation"
+    / "static"
+    / "js"
+    / "pyodide_worker.js"
+)
 
 PYTHON_SECONDS = 60
 EXECUTION_SECONDS = 10
@@ -224,7 +233,8 @@ def test_keys_advance_automatically_and_stop(
         *selector("game-run-input-form")
     ).is_displayed()
     assert not browser.find_element(*selector("game-run")).is_enabled()
-    assert not browser.find_element(*selector("game-submit")).is_enabled()
+    # Submit stays clickable while a program runs; it stops the program.
+    assert browser.find_element(*selector("game-submit")).is_enabled()
 
     screen.send_keys("q", "a")
     wait.until(lambda driver: "Keys: qa" in _text(driver, "game-run-screen"))
@@ -380,7 +390,7 @@ def test_run_and_submit_show_matching_screens(
         )
     )
 
-    assert _text(browser, "game-verdict-heading") == "PASS"
+    assert _text(browser, "game-verdict-heading") in PASS_LINES
     assert _text(browser, "game-verdict-frame") == run_screen
     assert not browser.find_element(
         *selector("game-run-output")
@@ -489,8 +499,34 @@ def test_run_is_disabled_during_submit(
         )
     )
 
-    assert _text(browser, "game-verdict-heading") == "PASS"
+    assert _text(browser, "game-verdict-heading") in PASS_LINES
     _assert_idle(browser)
+
+
+@requires_host_play
+def test_submit_stops_a_program_waiting_for_input(
+    browser: webdriver.Chrome,
+    live_server: str,
+    db_session: Session,
+    seeded_beginner: int,
+) -> None:
+    """US6: Submit works while a Run waits at input(), stopping it first."""
+    ready = start_run(browser, live_server, db_session, "beginner")
+    _set_stage(browser, db_session, 2)
+
+    _run(browser, ready, TRAFFIC["stages"][1]["reference_program"])
+    _wait_for_status(browser, "Waiting for input…")
+
+    submit_button = browser.find_element(*selector("game-submit"))
+    assert submit_button.is_enabled()
+    submit_button.click()
+
+    WebDriverWait(browser, EXECUTION_SECONDS).until(
+        expected_conditions.visibility_of_element_located(
+            selector("game-result-heading")
+        )
+    )
+    assert _text(browser, "game-result-heading") == "Victory"
 
 
 @requires_host_play
@@ -544,7 +580,7 @@ def test_interactive_run_and_submit_match(
     assert len(replies) == 1
     verdict = replies[0]["verdict"]
     assert verdict["passed"] is True
-    assert verdict["heading"] == "PASS"
+    assert verdict["heading"] in PASS_LINES
     assert verdict["last_screen"] == run_screen
     assert replies[0]["run"]["status"] == "won"
     assert _text(browser, "game-result-heading") == "Victory"
@@ -629,7 +665,7 @@ def test_python_load_failure_preserves_submit(
         )
     )
 
-    assert _text(browser, "game-verdict-heading") == "PASS"
+    assert _text(browser, "game-verdict-heading") in PASS_LINES
     assert not browser.find_element(*selector("game-run")).is_enabled()
     assert browser.find_element(*selector("game-submit")).is_enabled()
 
@@ -735,7 +771,7 @@ def test_keys_run_and_submit_match(
     browser.find_element(*selector("game-submit")).click()
     ready.until(lambda driver: editor.get_attribute("data-stage") == "2")
 
-    assert _text(browser, "game-verdict-heading") == "PASS"
+    assert _text(browser, "game-verdict-heading") in PASS_LINES
     _assert_idle(browser)
 
     code = (
@@ -791,6 +827,123 @@ def test_keys_run_and_submit_match(
         )
     )
 
-    assert _text(browser, "game-verdict-heading") == "PASS"
+    assert _text(browser, "game-verdict-heading") in PASS_LINES
     assert _text(browser, "game-verdict-frame") == run_screen
     _assert_idle(browser)
+
+
+def test_blocked_python_download_names_the_cdn(
+    browser: webdriver.Chrome,
+    live_server: str,
+    db_session: Session,
+    seeded_beginner: int,
+    app: Flask,
+) -> None:
+    """US5: A Pyodide download that can't finish says where Python is from.
+
+    Purpose: when an ad blocker or the network stops the browser from
+    downloading Pyodide, Run retries, then names the CDN instead of an
+    unexplained error, and Submit still works.
+    Expected: the load error names cdn.jsdelivr.net; Submit is enabled.
+    """
+    worker = WORKER_SOURCE.read_text().replace(
+        "https://cdn.jsdelivr.net/pyodide/v0.28.3/full/",
+        # A closed local port: the download fails at once, like a blocker.
+        "http://127.0.0.1:9/pyodide/",
+    )
+
+    @app.before_request
+    def unreachable_cdn() -> Response | None:
+        """Serve a worker whose Pyodide download can't succeed."""
+        if request.path == "/static/js/pyodide_worker.js":
+            return Response(worker, mimetype="text/javascript")
+        return None
+
+    start_run(browser, live_server, db_session, "beginner")
+
+    # Three tries, one and then two seconds apart, before it gives up.
+    WebDriverWait(browser, 30).until(
+        expected_conditions.visibility_of_element_located(
+            selector("game-run-load-error")
+        )
+    )
+
+    message = _text(browser, "game-run-load-error")
+    assert "cdn.jsdelivr.net" in message
+    assert "unexpected error" not in message
+    assert _text(browser, "game-run") == "Python unavailable"
+    assert browser.find_element(*selector("game-submit")).is_enabled()
+
+
+def test_failed_python_start_names_the_cdn(
+    browser: webdriver.Chrome,
+    live_server: str,
+    db_session: Session,
+    seeded_beginner: int,
+    app: Flask,
+) -> None:
+    """US5: Pyodide's module loads but its own downloads fail.
+
+    Purpose: the WebAssembly and standard library come after the module,
+    so a blocker can stop them alone; that is retried and explained too.
+    Expected: the load error names cdn.jsdelivr.net; Submit is enabled.
+    """
+    worker = WORKER_SOURCE.read_text().replace(
+        "loadPyodide({indexURL: PYODIDE_BASE})",
+        'loadPyodide({indexURL: "http://127.0.0.1:9/pyodide/"})',
+    )
+    assert "127.0.0.1:9" in worker
+
+    @app.before_request
+    def unreachable_files() -> Response | None:
+        """Serve a worker whose Pyodide files can't be downloaded."""
+        if request.path == "/static/js/pyodide_worker.js":
+            return Response(worker, mimetype="text/javascript")
+        return None
+
+    start_run(browser, live_server, db_session, "beginner")
+
+    WebDriverWait(browser, 60).until(
+        expected_conditions.visibility_of_element_located(
+            selector("game-run-load-error")
+        )
+    )
+
+    assert "cdn.jsdelivr.net" in _text(browser, "game-run-load-error")
+    assert _text(browser, "game-run") == "Python unavailable"
+    assert browser.find_element(*selector("game-submit")).is_enabled()
+
+
+def test_failed_python_start_is_retried(
+    browser: webdriver.Chrome,
+    live_server: str,
+    db_session: Session,
+    seeded_beginner: int,
+    app: Flask,
+) -> None:
+    """US5: a Python start that fails once is retried and then works.
+
+    Purpose: prove the retry really happens: the first start's downloads
+    fail, the second's succeed.
+    Expected: Run becomes available and no load error shows.
+    """
+    worker = WORKER_SOURCE.read_text().replace(
+        "loadPyodide({indexURL: PYODIDE_BASE})",
+        "loadPyodide({indexURL: attempt === 1 "
+        '? "http://127.0.0.1:9/pyodide/" : PYODIDE_BASE})',
+    )
+    assert "attempt === 1" in worker
+
+    @app.before_request
+    def flaky_files() -> Response | None:
+        """Serve a worker whose first Python start can't download."""
+        if request.path == "/static/js/pyodide_worker.js":
+            return Response(worker, mimetype="text/javascript")
+        return None
+
+    start_run(browser, live_server, db_session, "beginner")
+
+    _wait_for_python(browser)
+    assert not browser.find_element(
+        *selector("game-run-load-error")
+    ).is_displayed()

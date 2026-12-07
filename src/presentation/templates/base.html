@@ -26,6 +26,9 @@ Author(s): Tyler Black
     {% block header_actions %}
       <div class="header-actions">
         {% if current_user.is_authenticated %}
+          {% if current_user.is_admin %}
+            <a href="{{ url_for('admin.budget') }}" class="header-link" data-testid="header-budget">Budget</a>
+          {% endif %}
           <span class="header-username" data-testid="header-username">{{ current_user.username }}</span>
           <form method="post" action="{{ url_for('auth.logout') }}" class="header-logout-form">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

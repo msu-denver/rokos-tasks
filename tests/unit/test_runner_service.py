@@ -63,13 +63,13 @@ def service(tmp_path: Path) -> RunnerService:
         ({"code": "", "inputs": ["x" * 65]}, "one line"),
     ],
 )
-def test_bad_requests_are_rejected(payload: object, message: str):
+def test_bad_requests_are_rejected(payload: object, message: str) -> None:
     with pytest.raises(RunRequestError, match=message):
         parse_run_request(payload, SandboxLimits())
 
 
 @POSIX_ONLY
-def test_completed_run(service: RunnerService):
+def test_completed_run(service: RunnerService) -> None:
     status, body = service.run({"code": ECHO, "inputs": ["q", "p"]})
     assert status == HTTPStatus.OK
     assert body == {
@@ -82,7 +82,9 @@ def test_completed_run(service: RunnerService):
 
 
 @POSIX_ONLY
-def test_program_that_prints_and_exits_completes(service: RunnerService):
+def test_program_that_prints_and_exits_completes(
+    service: RunnerService,
+) -> None:
     status, body = service.run({"code": "print('board')\n", "inputs": []})
     assert status == HTTPStatus.OK
     assert body["status"] == "completed"
@@ -90,7 +92,9 @@ def test_program_that_prints_and_exits_completes(service: RunnerService):
 
 
 @POSIX_ONLY
-def test_input_after_the_program_exits_is_exited(service: RunnerService):
+def test_input_after_the_program_exits_is_exited(
+    service: RunnerService,
+) -> None:
     code = "print(input())\n"
     status, body = service.run({"code": code, "inputs": ["a", "b"]})
     assert status == HTTPStatus.OK
@@ -100,7 +104,9 @@ def test_input_after_the_program_exits_is_exited(service: RunnerService):
 
 
 @POSIX_ONLY
-def test_crash_keeps_screens_so_far_and_exit_code(service: RunnerService):
+def test_crash_keeps_screens_so_far_and_exit_code(
+    service: RunnerService,
+) -> None:
     code = "input()\nprint('one')\ninput()\nraise SystemExit(3)\n"
     status, body = service.run({"code": code, "inputs": ["", ""]})
     assert status == HTTPStatus.OK
@@ -109,19 +115,19 @@ def test_crash_keeps_screens_so_far_and_exit_code(service: RunnerService):
     assert body["exit_code"] == 3
 
 
-def test_bad_request_is_400(service: RunnerService):
+def test_bad_request_is_400(service: RunnerService) -> None:
     status, body = service.run({"code": 5})
     assert status == HTTPStatus.BAD_REQUEST
     assert "'code'" in body["error"]
 
 
-def test_busy_runner_is_503():
+def test_busy_runner_is_503() -> None:
     busy = RunnerService(SlotPool([]), HOST_LIMITS, slot_wait_seconds=0)
     status, _ = busy.run({"code": "", "inputs": []})
     assert status == HTTPStatus.SERVICE_UNAVAILABLE
 
 
-def test_launch_failure_is_500_not_the_players_fault(service):
+def test_launch_failure_is_500_not_the_players_fault(service) -> None:
     with (
         mock.patch(
             "src.runner.service.ProgramSession.start",
@@ -136,7 +142,7 @@ def test_launch_failure_is_500_not_the_players_fault(service):
 
 
 @POSIX_ONLY
-def test_compromised_slot_is_500(service: RunnerService):
+def test_compromised_slot_is_500(service: RunnerService) -> None:
     with mock.patch(
         "src.runner.service.ProgramSession.close",
         side_effect=SlotCompromisedError("left over"),
@@ -163,13 +169,13 @@ ONE_TURN_CHECK = (
         ({"check_script": "x"}, "'code'"),
     ],
 )
-def test_bad_grade_requests_are_rejected(payload: dict, message: str):
+def test_bad_grade_requests_are_rejected(payload: dict, message: str) -> None:
     with pytest.raises(RunRequestError, match=message):
         parse_grade_request(payload, SandboxLimits())
 
 
 @POSIX_ONLY
-def test_grade_returns_the_verdict(service: RunnerService):
+def test_grade_returns_the_verdict(service: RunnerService) -> None:
     status, body = service.grade(
         {"code": ECHO, "check_script": ONE_TURN_CHECK}
     )
@@ -178,12 +184,12 @@ def test_grade_returns_the_verdict(service: RunnerService):
     assert body["inputs"] == ["q"]
 
 
-def test_bad_grade_request_is_400(service: RunnerService):
+def test_bad_grade_request_is_400(service: RunnerService) -> None:
     status, _ = service.grade({"code": ECHO})
     assert status == HTTPStatus.BAD_REQUEST
 
 
-def test_grade_needs_two_free_slots(tmp_path: Path):
+def test_grade_needs_two_free_slots(tmp_path: Path) -> None:
     lonely = RunnerService(
         SlotPool([Slot(None, tmp_path)]), HOST_LIMITS, slot_wait_seconds=0
     )
@@ -191,7 +197,9 @@ def test_grade_needs_two_free_slots(tmp_path: Path):
     assert status == HTTPStatus.SERVICE_UNAVAILABLE
 
 
-def test_broken_check_script_is_500_check_error(service: RunnerService):
+def test_broken_check_script_is_500_check_error(
+    service: RunnerService,
+) -> None:
     error = CheckScriptError("crashed")
     error.stderr = "ZeroDivisionError"
     with (
@@ -233,7 +241,7 @@ def request(
     return result
 
 
-def test_health(http_server: int):
+def test_health(http_server: int) -> None:
     assert request(http_server, "GET", "/health") == (200, {"ok": True})
 
 
@@ -404,13 +412,13 @@ def test_peer_policy_denies_unreadable_tcp_table(tmp_path: Path) -> None:
     assert not runner_server.peer_is_allowed(TCP_PEER, TCP_SERVER, tmp_path)
 
 
-def test_unknown_paths_are_404(http_server: int):
+def test_unknown_paths_are_404(http_server: int) -> None:
     assert request(http_server, "GET", "/nope")[0] == 404
     assert request(http_server, "POST", "/nope", b"{}")[0] == 404
 
 
 @POSIX_ONLY
-def test_run_over_http(http_server: int):
+def test_run_over_http(http_server: int) -> None:
     body = json.dumps({"code": ECHO, "inputs": ["a"]}).encode()
     status, reply = request(http_server, "POST", "/run", body)
     assert status == 200
@@ -418,23 +426,23 @@ def test_run_over_http(http_server: int):
 
 
 @POSIX_ONLY
-def test_grade_over_http(http_server: int):
+def test_grade_over_http(http_server: int) -> None:
     body = json.dumps({"code": ECHO, "check_script": ONE_TURN_CHECK}).encode()
     status, reply = request(http_server, "POST", "/grade", body)
     assert (status, reply["verdict"]) == (200, "pass")
 
 
-def test_bad_json_is_400(http_server: int):
+def test_bad_json_is_400(http_server: int) -> None:
     assert request(http_server, "POST", "/run", b"{nope")[0] == 400
 
 
-def test_body_size_is_capped(http_server: int):
+def test_body_size_is_capped(http_server: int) -> None:
     too_big = {"Content-Length": str(runner_server.MAX_BODY_BYTES + 1)}
     status, _ = request(http_server, "POST", "/run", b"", too_big)
     assert status == 413
 
 
-def test_unexpected_error_still_gets_json(http_server: int):
+def test_unexpected_error_still_gets_json(http_server: int) -> None:
     with (
         mock.patch.object(RunnerService, "run", side_effect=RuntimeError),
         mock.patch.object(runner_server, "logger"),
@@ -443,7 +451,7 @@ def test_unexpected_error_still_gets_json(http_server: int):
     assert (status, body) == (500, {"status": "runner_error"})
 
 
-def test_missing_length_is_411(http_server: int):
+def test_missing_length_is_411(http_server: int) -> None:
     connection = http.client.HTTPConnection("127.0.0.1", http_server)
     connection.putrequest("POST", "/run")
     connection.endheaders()
@@ -452,7 +460,7 @@ def test_missing_length_is_411(http_server: int):
     connection.close()
 
 
-def test_main_refuses_to_start_unprivileged():
+def test_main_refuses_to_start_unprivileged() -> None:
     with (
         mock.patch.object(
             runner_server.os, "geteuid", return_value=1000, create=True
@@ -463,7 +471,7 @@ def test_main_refuses_to_start_unprivileged():
     assert "must start as root" in logger.error.call_args.args[0]
 
 
-def test_main_serves_with_production_settings():
+def test_main_serves_with_production_settings() -> None:
     with (
         mock.patch.object(
             runner_server.os, "geteuid", return_value=0, create=True
@@ -476,7 +484,7 @@ def test_main_serves_with_production_settings():
     server_class.return_value.serve_forever.assert_called_once()
 
 
-def test_largest_valid_requests_fit_the_body_cap():
+def test_largest_valid_requests_fit_the_body_cap() -> None:
     worst_code = "\x01" * (64 * 1024)  # JSON-escapes to six bytes each
     largest_run = {
         "code": worst_code,

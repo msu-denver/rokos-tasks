@@ -12,6 +12,10 @@ import pytest
 from sqlalchemy.exc import SQLAlchemyError
 
 from scripts import seed, validate_campaigns
+from src.business.campaigns.check_runner import (
+    TrustedSeedPlayer,
+    host_play_supported,
+)
 from src.business.campaigns.seed_loader import CampaignValidationError
 
 FIXTURE_PATH = (
@@ -26,14 +30,22 @@ class TestValidateCampaignsScript:
     """Tests for validate_campaigns CLI utility."""
 
     def test_validate_all_empty_directory(self, tmp_path: Path) -> None:
-        """Verify exits 0 when no campaign files are found."""
+        """Verify exits 1 when the named campaign file does not exist."""
         ret = validate_campaigns.main(
             ["scripts/validate_campaigns.py", str(tmp_path / "none.json")]
         )
         assert ret == 1
 
-    def test_validate_valid_file(self) -> None:
+    def test_validate_valid_file(
+        self, monkeypatch: pytest.MonkeyPatch, local_runner: str
+    ) -> None:
         """Verify exits 0 on valid campaign fixture."""
+        # The fixture is outside the seed folder, so the script plays it
+        # in the runner. Where this machine can play programs that is the
+        # in-process runner, so the unit tests need no Docker; Windows
+        # can't, so there the script still reaches the Docker runner.
+        if host_play_supported():
+            monkeypatch.setenv("RUNNER_URL", local_runner)
         ret = validate_campaigns.main(
             ["scripts/validate_campaigns.py", str(FIXTURE_PATH)]
         )
@@ -43,6 +55,11 @@ class TestValidateCampaignsScript:
         self, capsys: pytest.CaptureFixture[str]
     ) -> None:
         """On Windows, the script says which checks it couldn't run."""
+        # A seed, because only seeds are played on the host: a file from
+        # anywhere else goes to the runner and never takes this path.
+        seed_file = (
+            validate_campaigns.SEED_DIR / "beginner" / "traffic_light.json"
+        )
         with (
             patch(
                 "scripts.validate_campaigns.host_play_supported",
@@ -52,12 +69,14 @@ class TestValidateCampaignsScript:
                 "src.business.campaigns.validator.host_play_supported",
                 return_value=False,
             ),
+            patch.object(TrustedSeedPlayer, "grade") as grade,
         ):
             ret = validate_campaigns.main(
-                ["scripts/validate_campaigns.py", str(FIXTURE_PATH)]
+                ["scripts/validate_campaigns.py", str(seed_file)]
             )
         assert ret == 0
         assert "CI runs every check" in capsys.readouterr().out
+        grade.assert_not_called()
 
     def test_validate_invalid_file(self, tmp_path: Path) -> None:
         """Verify exits 1 when validation fails."""
@@ -70,6 +89,83 @@ class TestValidateCampaignsScript:
             ["scripts/validate_campaigns.py", str(bad_file)]
         )
         assert ret == 1
+
+    def test_stock_warnings_name_each_short_tier(self, tmp_path: Path) -> None:
+        """A tier below the stock target gets a warning that says the fix."""
+        for tier, count in (("beginner", 3), ("easy", 1)):
+            (tmp_path / tier).mkdir()
+            for number in range(count):
+                (tmp_path / tier / f"gen-{number}.json").write_text(
+                    json.dumps({"difficulty": tier})
+                )
+
+        warnings = validate_campaigns.stock_warnings(tmp_path, 3)
+
+        assert len(warnings) == 5
+        assert "1 generated campaign(s)" in warnings[0]
+        assert "make stock-local TIER=easy" in warnings[0]
+        assert all("beginner" not in warning for warning in warnings)
+
+    def test_stock_counts_only_the_folders_own_tier(
+        self, tmp_path: Path
+    ) -> None:
+        """Beginner campaigns in the Hard folder don't stock Hard."""
+        (tmp_path / "hard").mkdir()
+        for number in range(3):
+            (tmp_path / "hard" / f"gen-{number}.json").write_text(
+                json.dumps({"difficulty": "beginner"})
+            )
+        (tmp_path / "hard" / "broken.json").write_text("{not json")
+
+        problems = validate_campaigns.misfiled_problems(tmp_path)
+        warnings = validate_campaigns.stock_warnings(tmp_path, 3)
+
+        assert len(problems) == 3
+        assert all("declares difficulty 'beginner'" in p for p in problems)
+        assert any("hard] 0 generated campaign(s)" in w for w in warnings)
+
+    def test_short_stock_warns_but_passes(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """A tier short of stock is printed but doesn't fail validation."""
+        with (
+            patch.object(validate_campaigns, "CAMPAIGN_DIRS", ()),
+            patch.object(
+                validate_campaigns, "misfiled_problems", return_value=[]
+            ),
+            patch.object(
+                validate_campaigns,
+                "stock_warnings",
+                return_value=["[easy] 0 generated campaign(s)"],
+            ),
+        ):
+            ret = validate_campaigns.main(["scripts/validate_campaigns.py"])
+
+        assert ret == 0
+        assert (
+            "Warning: [easy] 0 generated campaign(s)"
+            in capsys.readouterr().out
+        )
+
+    def test_misfiled_campaign_fails_the_full_run(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """A campaign in the wrong tier's folder still fails validation."""
+        with (
+            patch.object(validate_campaigns, "CAMPAIGN_DIRS", ()),
+            patch.object(
+                validate_campaigns,
+                "misfiled_problems",
+                return_value=["[hard/x.json] declares difficulty 'easy'"],
+            ),
+            patch.object(
+                validate_campaigns, "stock_warnings", return_value=[]
+            ),
+        ):
+            ret = validate_campaigns.main(["scripts/validate_campaigns.py"])
+
+        assert ret == 1
+        assert "declares difficulty 'easy'" in capsys.readouterr().out
 
 
 class TestSeedScript:

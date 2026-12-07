@@ -7,26 +7,11 @@ Author(s): Richard Hall, Tyler Black
 """
 
 import json
-import subprocess
 from collections.abc import Callable
 
 import pytest
 
-# Runs inside the runner container: POST stdin to argv[1], print the reply.
-CLIENT = """
-import sys, urllib.error, urllib.request
-request = urllib.request.Request(
-    "http://127.0.0.1:9000" + sys.argv[1],
-    data=sys.stdin.buffer.read(),
-    headers={"Content-Type": "application/json"},
-)
-try:
-    response = urllib.request.urlopen(request, timeout=60)
-except urllib.error.HTTPError as error:
-    response = error
-sys.stdout.write(response.read().decode())
-"""
-EXEC_TIMEOUT_SECONDS = 90
+from src.business.runner_transport import ComposeExecRunnerTransport
 
 RunInSandbox = Callable[..., dict]
 GradeInSandbox = Callable[[str, str], dict]
@@ -34,26 +19,8 @@ GradeInSandbox = Callable[[str, str], dict]
 
 def post_in_container(path: str, payload: dict) -> dict:
     """POST ``payload`` to the runner from inside its container."""
-    completed = subprocess.run(
-        [
-            "docker",
-            "compose",
-            "exec",
-            "-T",
-            "runner",
-            "python",
-            "-I",
-            "-c",
-            CLIENT,
-            path,
-        ],
-        input=json.dumps(payload),
-        capture_output=True,
-        text=True,
-        timeout=EXEC_TIMEOUT_SECONDS,
-        check=True,
-    )
-    return json.loads(completed.stdout)
+    _, body = ComposeExecRunnerTransport().post(path, payload)
+    return json.loads(body)
 
 
 @pytest.fixture(scope="session")

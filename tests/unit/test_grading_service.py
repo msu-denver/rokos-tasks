@@ -55,7 +55,7 @@ def make_service(
 
 
 @pytest.mark.whitebox
-def test_verdict_and_normalization_logic():
+def test_verdict_and_normalization_logic() -> None:
     """White-box test of GradingService's verdict and normalization logic.
 
     Purpose: cover every branch of ``to_verdict`` and ``clean_traceback``,
@@ -75,7 +75,7 @@ def test_verdict_and_normalization_logic():
     passed = to_verdict(runner_reply())
     assert (passed.passed, passed.heading, passed.reason) == (
         True,
-        "PASS",
+        "Stage cleared.",
         None,
     )
     assert passed.kind is None
@@ -86,19 +86,21 @@ def test_verdict_and_normalization_logic():
     )
     assert (rule.passed, rule.heading, rule.reason) == (
         False,
-        "FAIL",
+        "Human hallucination detected",
         "One ball only.",
     )
     assert rule.kind == "rule"
     empty_rule = to_verdict(runner_reply(verdict="fail", reason="rule"))
-    assert empty_rule.reason == "Failed."
+    assert (
+        empty_rule.reason == "Your program did not satisfy the requirements."
+    )
 
     for reason, text in REASON_TEXT.items():
         failed = to_verdict(runner_reply(verdict="fail", reason=reason))
         assert (failed.reason, failed.kind) == (text, reason)
         assert failed.to_dict()["kind"] == reason
     unknown = to_verdict(runner_reply(verdict="fail", reason="mystery"))
-    assert unknown.reason == "Failed."
+    assert unknown.reason == "Your program did not satisfy the requirements."
 
     traceback = (
         "Traceback (most recent call last):\n"
@@ -131,13 +133,13 @@ def test_verdict_and_normalization_logic():
     )
 
 
-def test_grade_sends_code_and_check_script():
+def test_grade_sends_code_and_check_script() -> None:
     service, runner = make_service()
     verdict = service.grade(user_id=1, run_id=7, code="print('hi')")
     runner.grade.assert_called_once_with("print('hi')", CHECK)
     assert verdict.to_dict() == {
         "passed": True,
-        "heading": "PASS",
+        "heading": "Stage cleared.",
         "kind": None,
         "reason": None,
         "turn": 3,
@@ -147,7 +149,7 @@ def test_grade_sends_code_and_check_script():
     }
 
 
-def test_missing_or_foreign_run_is_not_found():
+def test_missing_or_foreign_run_is_not_found() -> None:
     service, runner = make_service()
     service._runs.get_for_user.return_value = None
     with pytest.raises(RunNotFoundError):
@@ -155,7 +157,7 @@ def test_missing_or_foreign_run_is_not_found():
     runner.grade.assert_not_called()
 
 
-def test_finished_run_cannot_be_submitted():
+def test_finished_run_cannot_be_submitted() -> None:
     service, runner = make_service(status="lost")
     with pytest.raises(RunFinishedError):
         service.grade(1, 7, "")
@@ -170,7 +172,7 @@ def test_missing_check_script_is_not_gradable() -> None:
     runner.grade.assert_not_called()
 
 
-def test_code_over_the_limit_is_rejected():
+def test_code_over_the_limit_is_rejected() -> None:
     service, runner = make_service()
     with pytest.raises(CodeTooLargeError):
         service.grade(1, 7, "x" * (MAX_CODE_BYTES + 1))
@@ -179,7 +181,7 @@ def test_code_over_the_limit_is_rejected():
 
 
 @pytest.mark.parametrize("code", ["print('\ud800')", "print(1)\0"])
-def test_code_that_is_not_valid_text_is_rejected(code: str):
+def test_code_that_is_not_valid_text_is_rejected(code: str) -> None:
     """A lone surrogate or a NUL never reaches the runner.
 
     A surrogate can't be encoded, and Postgres can't store a NUL.

@@ -30,7 +30,9 @@ and `500 {"status": "runner_error"}` means the sandbox failed. A
 
 `POST /grade` with `{"code": str, "check_script": str}` returns the verdict:
 `{"verdict": "pass"|"fail", "reason", "rule", "turn", "inputs",
-"last_screen", "traceback"}`. `reason` is `null` on a pass, `rule` when
+"last_screen", "traceback", "elapsed_seconds"}`. `elapsed_seconds` is how
+long the two programs ran, timed from launch after both slots were
+acquired; US11's validator uses it for its time budget. `reason` is `null` on a pass, `rule` when
 the check script failed the program (`rule` holds its text), or one of
 the `/run` failure statuses. `turn` is how many inputs were sent. The
 web app's `Verdict` also has `kind` (the same value as `reason`) for

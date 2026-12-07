@@ -14,6 +14,8 @@ from flask.testing import FlaskClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from src.business.dialogue_service import DialogueService
+from src.business.difficulty import keys_turns_per_second
 from src.data.models.campaign import Campaign
 from src.data.models.game_run import GameRun
 from src.data.repositories.campaign_repository import CampaignRepository
@@ -55,12 +57,12 @@ def test_start_screen_shows_all_tier_rules_and_availability(
     assert response.status_code == 200
     html = response.get_data(as_text=True)
     for tier, stages, time, lives, multiplier in (
-        ("beginner", "2", "4 min", "4", "1.0x"),
-        ("easy", "3", "5 min", "3", "1.25x"),
-        ("medium", "3", "6 min", "3", "1.5x"),
-        ("hard", "4", "7 min", "3", "2.0x"),
-        ("expert", "5", "8 min", "2", "2.5x"),
-        ("impossible", "5", "8 min", "1", "3.0x"),
+        ("beginner", "2", "6 min", "4", "1.0x"),
+        ("easy", "3", "7 min", "3", "1.25x"),
+        ("medium", "3", "11 min", "3", "1.5x"),
+        ("hard", "4", "13 min", "3", "2.0x"),
+        ("expert", "5", "15 min", "2", "2.5x"),
+        ("impossible", "5", "20 min", "1", "3.0x"),
     ):
         card_id = f"start-tier-{tier}"
         assert f'data-testid="{card_id}"' in html
@@ -267,6 +269,7 @@ def test_play_serializes_only_public_stage_content(
     assert json.loads(payload[1]) == {
         "stage": 1,
         "input_style": "none",
+        "keys_turns_per_second": keys_turns_per_second(),
         "checkpoint": None,
     }
 
@@ -304,6 +307,7 @@ def test_play_uses_current_stage_and_remaining_lives(
     assert json.loads(payload[1]) == {
         "stage": 2,
         "input_style": "lines",
+        "keys_turns_per_second": keys_turns_per_second(),
         "checkpoint": None,
     }
 
@@ -429,3 +433,32 @@ def test_create_run_requires_login_and_csrf(
     )
     app.config["WTF_CSRF_ENABLED"] = True
     assert client.post("/runs", data=data).status_code == 400
+
+
+def test_play_exposes_validated_escalation_dialogue(
+    player: FlaskClient, seeded_beginner: int
+) -> None:
+    """US10: the play page supplies validated timer dialogue."""
+    start = player.post("/runs", data={"difficulty": "beginner"})
+    response = player.get(start.headers["Location"])
+
+    assert response.status_code == 200
+
+    html = response.get_data(as_text=True)
+
+    payload = re.search(
+        r'<script id="escalation-data" type="application/json">'
+        r"(.*?)</script>",
+        html,
+        re.DOTALL,
+    )
+
+    assert payload is not None
+
+    expected = {
+        event: list(lines)
+        for event, lines in DialogueService().escalation_lines().items()
+    }
+
+    assert json.loads(payload[1]) == expected
+    assert set(json.loads(payload[1])) == {"pressure", "critical"}

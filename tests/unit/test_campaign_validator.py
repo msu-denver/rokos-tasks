@@ -9,11 +9,12 @@ Author(s): Tyler Black, Richard Hall, Steph Rivera
 import copy
 import json
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 
 from src.business.campaigns.check_runner import (
+    CheckPlayer,
     CheckRunError,
     TrustedSeedPlayer,
 )
@@ -26,7 +27,7 @@ from src.business.campaigns.validator import (
     screen_program,
 )
 from src.runner.grading import CHECK_SCRIPT_BYTES
-from tests.conftest import requires_host_play
+from tests.conftest import MemoSeedPlayer, requires_host_play
 
 FIXTURE_PATH = (
     Path(__file__).resolve().parents[1]
@@ -72,6 +73,93 @@ def test_player_is_required(campaign: dict) -> None:
     """No default player: untrusted content can't run on the host."""
     with pytest.raises(TypeError, match="player"):
         CampaignValidator.validate(campaign)  # type: ignore[call-arg]
+
+
+class TestStageProblems:
+    """Check individual stages with and without an independent solver."""
+
+    @pytest.fixture
+    def player(self, campaign: dict) -> Mock:
+        """Pass only the stage reference and its independent solver."""
+        stage = campaign["stages"][0]
+        player = Mock(spec=CheckPlayer)
+        player.screens.return_value = ["screen"]
+
+        def grade(code: str, check_script: str) -> dict:
+            if code in (stage["reference_program"], "solver"):
+                return {"verdict": "pass", "inputs": []}
+            return {"verdict": "fail", "reason": "rule", "rule": "wrong"}
+
+        player.grade.side_effect = grade
+        return player
+
+    def test_solver_passes(self, campaign: dict, player: Mock) -> None:
+        """Grade the solver against the same script as the reference."""
+        stage = campaign["stages"][0]
+        assert (
+            CampaignValidator.stage_problems(
+                stage, None, player=player, solver_program="solver"
+            )
+            == []
+        )
+        player.grade.assert_called_with("solver", stage["check_script"])
+
+    def test_solver_fails(self, campaign: dict, player: Mock) -> None:
+        """Report the rule that the solver broke, even for empty source."""
+        stage = campaign["stages"][0]
+        assert CampaignValidator.stage_problems(
+            stage, None, player=player, solver_program=""
+        ) == [
+            "the independent solver's program failed its check script "
+            "(rule: wrong)."
+        ]
+        player.grade.assert_called_with("", stage["check_script"])
+
+    def test_solver_cannot_be_played(
+        self, campaign: dict, player: Mock
+    ) -> None:
+        """Use the error text if playing the solver raises CheckRunError."""
+        grade = player.grade.side_effect
+
+        def broken_solver(code: str, check_script: str) -> dict:
+            if code == "solver":
+                raise CheckRunError("check script broke on solver")
+            return grade(code, check_script)
+
+        player.grade.side_effect = broken_solver
+        assert CampaignValidator.stage_problems(
+            campaign["stages"][0], None, player=player, solver_program="solver"
+        ) == ["check script broke on solver"]
+
+    def test_without_solver(self, campaign: dict, player: Mock) -> None:
+        """Keep the existing stage checks when the caller omits a solver."""
+        stage = campaign["stages"][0]
+        assert (
+            CampaignValidator.stage_problems(stage, None, player=player) == []
+        )
+        for call in player.grade.call_args_list:
+            assert call.args[0] != "solver"
+
+    def test_check_rules_precede_play(
+        self, campaign: dict, player: Mock
+    ) -> None:
+        """Report an invalid check script before sending any programs."""
+        stage = {**campaign["stages"][0], "check_script": "print('hello')"}
+        assert CampaignValidator.stage_problems(
+            stage, None, player=player, solver_program="solver"
+        ) == ["check_script must define check(game)."]
+        player.grade.assert_not_called()
+
+    def test_solver_waits_for_stage_quality_checks(
+        self, campaign: dict, player: Mock
+    ) -> None:
+        """Omit the solver check when a stage already has a problem."""
+        stage = {**campaign["stages"][0], "broken_program": "solver"}
+        assert CampaignValidator.stage_problems(
+            stage, None, player=player, solver_program="different solver"
+        ) == ["broken_program passes the check script."]
+        for call in player.grade.call_args_list:
+            assert call.args[0] != "different solver"
 
 
 class TestSchemaAndTiers:
@@ -141,23 +229,29 @@ class TestSchemaAndTiers:
         assert len(errors) == 2
         assert all("Schema error" in error for error in errors)
 
+    # The two tier-rule tests below share the session's seed player: the
+    # rule is about stage counts and numbers, not about how programs play.
     @requires_host_play
-    def test_wrong_stage_count(self, campaign: dict) -> None:
+    def test_wrong_stage_count(
+        self, campaign: dict, seed_player: MemoSeedPlayer
+    ) -> None:
         """A tier's stage count is enforced."""
         campaign["stages"].append(copy.deepcopy(campaign["stages"][1]))
         campaign["stages"][2]["stage"] = 3
         assert (
             "[t] Tier 'beginner' requires 2 stages, but found 3."
-            in errors_for(campaign)
+            in errors_for(campaign, player=seed_player)
         )
 
     @requires_host_play
-    def test_stage_numbers_out_of_order(self, campaign: dict) -> None:
+    def test_stage_numbers_out_of_order(
+        self, campaign: dict, seed_player: MemoSeedPlayer
+    ) -> None:
         """Stages are numbered 1, 2, 3, ... in order."""
         campaign["stages"][1]["stage"] = 5
         assert (
             "[t] Stage index 2: expected stage number 2, got 5."
-            in errors_for(campaign)
+            in errors_for(campaign, player=seed_player)
         )
 
     def test_validate_file_missing_path(self, tmp_path: Path) -> None:

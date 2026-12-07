@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from src.data.models.game_run import GameRun
 from tests.conftest import requires_host_play
 from tests.e2e.support import (
+    PASS_LINES,
     TRAFFIC,
     VERDICT_SECONDS,
     selector,
@@ -27,6 +28,8 @@ from tests.e2e.support import (
     wait_for_result,
     write_code,
 )
+
+pytestmark = pytest.mark.e2e
 
 ROOT = Path(__file__).resolve().parents[2]
 SEEDS = ROOT / "content/campaigns/seed"
@@ -57,7 +60,6 @@ def _run_id(browser: webdriver.Chrome) -> int:
 
 
 @requires_host_play
-@pytest.mark.e2e
 def test_pass_opens_the_next_stage_with_the_checkpoint(
     browser: webdriver.Chrome,
     live_server: str,
@@ -75,7 +77,7 @@ def test_pass_opens_the_next_stage_with_the_checkpoint(
     assert prompt.startswith(PONG["stages"][1]["prompt"][:40])
     assert _editor_code(browser) == PONG_STAGE_1
     heading = browser.find_element(*selector("game-verdict-heading"))
-    assert heading.text == "PASS"
+    assert heading.text in PASS_LINES
     run = db_session.scalars(
         select(GameRun).where(GameRun.id == _run_id(browser))
     ).one()
@@ -88,7 +90,6 @@ def test_pass_opens_the_next_stage_with_the_checkpoint(
 
 
 @requires_host_play
-@pytest.mark.e2e
 def test_saved_draft_wins_over_the_checkpoint(
     browser: webdriver.Chrome,
     live_server: str,
@@ -116,7 +117,6 @@ def test_saved_draft_wins_over_the_checkpoint(
 
 
 @requires_host_play
-@pytest.mark.e2e
 def test_fail_costs_a_life_and_keeps_the_code(
     browser: webdriver.Chrome,
     live_server: str,
@@ -139,7 +139,6 @@ def test_fail_costs_a_life_and_keeps_the_code(
 
 
 @requires_host_play
-@pytest.mark.e2e
 def test_failed_code_survives_a_reload(
     browser: webdriver.Chrome,
     live_server: str,
@@ -156,7 +155,6 @@ def test_failed_code_survives_a_reload(
 
 
 @requires_host_play
-@pytest.mark.e2e
 def test_clearing_the_last_stage_shows_victory(
     browser: webdriver.Chrome,
     live_server: str,
@@ -194,7 +192,6 @@ def test_clearing_the_last_stage_shows_victory(
 
 
 @requires_host_play
-@pytest.mark.e2e
 def test_losing_every_life_shows_game_over(
     browser: webdriver.Chrome,
     live_server: str,
@@ -257,7 +254,6 @@ def _console_expanded(browser: webdriver.Chrome) -> str:
 
 
 @requires_host_play
-@pytest.mark.e2e
 def test_tab_left_behind_reloads_instead_of_spending_a_life(
     browser: webdriver.Chrome,
     live_server: str,
@@ -285,7 +281,6 @@ def test_tab_left_behind_reloads_instead_of_spending_a_life(
 
 
 @requires_host_play
-@pytest.mark.e2e
 def test_old_page_reloads_instead_of_spending_a_life(
     browser: webdriver.Chrome,
     live_server: str,

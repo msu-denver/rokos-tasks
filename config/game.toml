@@ -1,0 +1,51 @@
+# File: game.toml
+# Description: Game rules a human can tune without touching code: each
+#     difficulty tier's stage count, time per stage, starting lives, and
+#     score multiplier, plus how fast Run plays a "keys" stage.
+# Author(s): Tyler Black
+#
+# Changes take effect when the app restarts. A tier's "stages" must match
+# every campaign of that tier, so after changing it, regenerate (or fix) that
+# tier's campaigns: `make validate-campaigns` lists the ones that no longer
+# fit.
+
+# How many turns per second Run plays a "keys" stage in the browser (each
+# turn, the program's input() gets the keys pressed since the last turn).
+# The generator is told this rate so it designs games a human can play.
+keys_turns_per_second = 4
+
+[tiers.beginner]
+stages = 2
+minutes_per_stage = 6
+starting_lives = 4
+multiplier = 1.0
+
+[tiers.easy]
+stages = 3
+minutes_per_stage = 7
+starting_lives = 3
+multiplier = 1.25
+
+[tiers.medium]
+stages = 3
+minutes_per_stage = 11
+starting_lives = 3
+multiplier = 1.5
+
+[tiers.hard]
+stages = 4
+minutes_per_stage = 13
+starting_lives = 3
+multiplier = 2.0
+
+[tiers.expert]
+stages = 5
+minutes_per_stage = 15
+starting_lives = 2
+multiplier = 2.5
+
+[tiers.impossible]
+stages = 5
+minutes_per_stage = 20
+starting_lives = 1
+multiplier = 3.0
