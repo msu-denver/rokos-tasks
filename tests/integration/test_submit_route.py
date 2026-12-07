@@ -101,7 +101,7 @@ def test_reference_passes(
 
 
 @requires_host_play
-def test_broken_rule_is_named(player: FlaskClient, seeded_pong: int):
+def test_broken_rule_is_named(player: FlaskClient, seeded_pong: int) -> None:
     """US6 AC2: a board with two O characters fails with the rule."""
     verdict = submit(
         player, start_run(player, "medium"), TWO_BALLS
@@ -112,7 +112,9 @@ def test_broken_rule_is_named(player: FlaskClient, seeded_pong: int):
 
 
 @requires_host_play
-def test_crash_shows_the_traceback(player: FlaskClient, seeded_pong: int):
+def test_crash_shows_the_traceback(
+    player: FlaskClient, seeded_pong: int
+) -> None:
     """US6 AC2: a crash fails with a traceback that names main.py."""
     code = "print('thinking')\nraise ValueError('no ball')\n"
     verdict = submit(player, start_run(player, "medium"), code).get_json()[
@@ -226,7 +228,7 @@ def test_four_failures_end_beginner_run(
 @pytest.mark.parametrize("code", ["print('\ud800')", "print(1)\0"])
 def test_code_that_is_not_text_is_a_bad_request(
     player: FlaskClient, seeded_pong: int, db_session: Session, code: str
-):
+) -> None:
     """A lone surrogate or a NUL gets 400 and costs nothing."""
     run_id = start_run(player, "medium")
     response = submit(player, run_id, code)
@@ -358,17 +360,17 @@ def test_stale_submit_returns_conflict(
         {"run_id": 1, "stage": 1, "code": "", "auto": "yes"},
     ],
 )
-def test_bad_body_is_400(player: FlaskClient, body: object):
+def test_bad_body_is_400(player: FlaskClient, body: object) -> None:
     assert player.post("/game/submit", json=body).status_code == 400
 
 
-def test_huge_request_is_refused(player: FlaskClient):
+def test_huge_request_is_refused(player: FlaskClient) -> None:
     """Flask refuses bodies over 1 MB before reading them."""
     body = {"run_id": 1, "code": "x" * (1024 * 1024)}
     assert player.post("/game/submit", json=body).status_code == 413
 
 
-def test_oversized_code_is_400(player: FlaskClient, seeded_pong: int):
+def test_oversized_code_is_400(player: FlaskClient, seeded_pong: int) -> None:
     run_id = start_run(player, "medium")
     response = submit(player, run_id, "x" * (MAX_CODE_BYTES + 1))
     assert response.status_code == 400
@@ -376,7 +378,7 @@ def test_oversized_code_is_400(player: FlaskClient, seeded_pong: int):
 
 def test_other_players_run_is_404(
     player: FlaskClient, client: FlaskClient, seeded_pong: int, app: Flask
-):
+) -> None:
     run_id = start_run(player, "medium")
     stranger = app.test_client()
     stranger.post(
@@ -393,7 +395,7 @@ def test_other_players_run_is_404(
 
 def test_finished_run_is_409(
     player: FlaskClient, seeded_pong: int, db_session: Session
-):
+) -> None:
     run_id = start_run(player, "medium")
     db_session.get(GameRun, run_id).status = "lost"
     db_session.flush()
@@ -402,7 +404,7 @@ def test_finished_run_is_409(
 
 def test_submit_requires_login_and_csrf(
     app: Flask, client: FlaskClient, seeded_pong: int
-):
+) -> None:
     response = client.post("/game/submit", json={"run_id": 1, "code": ""})
     assert response.headers["Location"].startswith("/login?next=")
     client.post(
@@ -420,7 +422,7 @@ def test_submit_requires_login_and_csrf(
 
 def test_play_page_has_submit_and_verdict(
     player: FlaskClient, seeded_pong: int
-):
+) -> None:
     run_id = start_run(player, "medium")
     html = player.get(f"/play/{run_id}").get_data(as_text=True)
     for test_id in (

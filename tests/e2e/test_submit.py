@@ -28,6 +28,8 @@ from tests.e2e.support import (
     write_code,
 )
 
+pytestmark = pytest.mark.e2e
+
 ROOT = Path(__file__).resolve().parents[2]
 PONG = json.loads(
     (ROOT / "content/campaigns/seed/medium/pong.json").read_text("utf-8")
@@ -56,7 +58,6 @@ def _submit_and_wait(browser: webdriver.Chrome) -> None:
 
 
 @requires_host_play
-@pytest.mark.e2e
 def test_reference_program_passes(
     browser: webdriver.Chrome,
     live_server: str,
@@ -72,7 +73,6 @@ def test_reference_program_passes(
 
 
 @requires_host_play
-@pytest.mark.e2e
 def test_broken_rule_is_named(
     browser: webdriver.Chrome,
     live_server: str,
@@ -128,7 +128,6 @@ def test_broken_rule_is_named(
 
 
 @requires_host_play
-@pytest.mark.e2e
 def test_submit_is_busy_until_the_verdict(
     browser: webdriver.Chrome,
     live_server: str,
@@ -152,7 +151,6 @@ def test_submit_is_busy_until_the_verdict(
 
 
 @requires_host_play
-@pytest.mark.e2e
 def test_beginner_stage_gets_a_verdict(
     browser: webdriver.Chrome,
     live_server: str,
@@ -168,7 +166,6 @@ def test_beginner_stage_gets_a_verdict(
 
 
 @requires_host_play
-@pytest.mark.e2e
 @pytest.mark.parametrize("crashed", [False, True])
 def test_hard_failure_hides_restricted_feedback(
     browser: webdriver.Chrome,
@@ -232,7 +229,6 @@ def test_hard_failure_hides_restricted_feedback(
 
 
 @requires_host_play
-@pytest.mark.e2e
 @pytest.mark.parametrize("tier", ["medium", "hard"])
 def test_final_failure_preserves_feedback(
     browser: webdriver.Chrome,

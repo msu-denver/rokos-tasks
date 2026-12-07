@@ -15,8 +15,9 @@ from src.business.auth_service import AuthService
 from src.data.repositories.user_repository import UserRepository
 from tests.e2e.support import PASSWORD, selector
 
+pytestmark = pytest.mark.e2e
 
-@pytest.mark.e2e
+
 def test_admin_can_change_daily_budget(
     browser: webdriver.Chrome,
     live_server: str,

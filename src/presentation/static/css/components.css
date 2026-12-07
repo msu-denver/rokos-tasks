@@ -1548,8 +1548,6 @@ its space, while the Overlord's stage gives way first.
   --heat-glow: var(--glow-magenta);
 }
 
-/* Temporary visor colors; avatar animation remains part of US12. */
-
 .page-game[data-escalation="pressure"] .overlord-visor {
   fill: var(--magenta);
   filter: drop-shadow(0 0 var(--glow-tight) var(--magenta));

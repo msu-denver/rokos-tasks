@@ -47,7 +47,7 @@ def run_script(
     return runner.messages()
 
 
-def test_screen_rows_and_find():
+def test_screen_rows_and_find() -> None:
     screen = Screen("..O\n|..\n..|")
     assert screen.rows == ["..O", "|..", "..|"]
     assert screen.find("|") == [(1, 0), (2, 2)]
@@ -55,7 +55,7 @@ def test_screen_rows_and_find():
     assert Screen("").rows == []
 
 
-def test_passing_script_sends_lines_then_done():
+def test_passing_script_sends_lines_then_done() -> None:
     source = (
         "def check(game):\n"
         "    game.check(game.screen() == 'start', 'first screen')\n"
@@ -71,7 +71,7 @@ def test_passing_script_sends_lines_then_done():
     ]
 
 
-def test_check_script_that_sends_nothing_reads_the_first_screen():
+def test_check_script_that_sends_nothing_reads_the_first_screen() -> None:
     source = (
         "def check(game):\n"
         "    game.check(game.screen().rows == ['.O.'], 'one ball')\n"
@@ -81,7 +81,7 @@ def test_check_script_that_sends_nothing_reads_the_first_screen():
     assert messages == [{"done": True, "rule": None}]
 
 
-def test_finished_follows_the_latest_reply():
+def test_finished_follows_the_latest_reply() -> None:
     source = (
         "def check(game):\n"
         "    game.check(not game.finished, 'still running')\n"
@@ -92,7 +92,7 @@ def test_finished_follows_the_latest_reply():
     assert messages[-1] == {"done": True, "rule": "program exited"}
 
 
-def test_broken_rule_is_reported():
+def test_broken_rule_is_reported() -> None:
     source = (
         "def check(game):\n"
         "    screen = game.screen()\n"
@@ -102,12 +102,12 @@ def test_broken_rule_is_reported():
     assert messages[-1] == {"done": True, "rule": "Exactly one ball."}
 
 
-def test_fail_with_empty_rule_uses_the_default():
+def test_fail_with_empty_rule_uses_the_default() -> None:
     messages = run_script("def check(game):\n    game.fail('')\n", [""])
     assert messages == [{"done": True, "rule": "A stage rule was broken."}]
 
 
-def test_stray_print_goes_to_stderr(capsys):
+def test_stray_print_goes_to_stderr(capsys) -> None:
     source = "def check(game):\n    print('debugging')\n    game.send()\n"
     messages = run_script(source, ["first", "second"])
     assert messages == [{"send": ""}, {"done": True, "rule": None}]
@@ -115,14 +115,14 @@ def test_stray_print_goes_to_stderr(capsys):
     assert sys.stdout is not sys.stderr
 
 
-def test_script_errors_crash_the_harness():
+def test_script_errors_crash_the_harness() -> None:
     with pytest.raises(KeyError):
         run_script("x = 1\n", [""])
     with pytest.raises(ZeroDivisionError):
         run_script("def check(game):\n    1 / 0\n", [""])
 
 
-def test_closed_channel_is_an_error():
+def test_closed_channel_is_an_error() -> None:
     with pytest.raises(EOFError):
         run_script("def check(game):\n    game.send()\n", [""])
     with pytest.raises(EOFError):
@@ -130,13 +130,13 @@ def test_closed_channel_is_an_error():
 
 
 @pytest.mark.parametrize("line", ["a\nb", "a\rb", 5])
-def test_input_must_be_one_line(line: object):
+def test_input_must_be_one_line(line: object) -> None:
     game = Game(channel=None, first={"screen": "", "finished": False})
     with pytest.raises(ValueError, match="one line"):
         game.send(line)
 
 
-def test_check_passes_on_true_condition():
+def test_check_passes_on_true_condition() -> None:
     game = Game(channel=None, first={"screen": "", "finished": False})
     game.check(True, "never raised")
     with pytest.raises(RuleBrokenError, match="raised"):

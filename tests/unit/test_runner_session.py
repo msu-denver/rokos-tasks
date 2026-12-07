@@ -69,14 +69,14 @@ def play(
 
 
 @POSIX_ONLY
-def test_each_input_gets_the_screen_printed_after_it(slot: Slot):
+def test_each_input_gets_the_screen_printed_after_it(slot: Slot) -> None:
     screens, session = play(slot, ECHO, ["q", "a"])
     assert screens == ["ready", "row one q\nrow two", "row one a\nrow two"]
     assert not session.finished
 
 
 @POSIX_ONLY
-def test_plain_script_prints_one_screen_and_finishes(slot: Slot):
+def test_plain_script_prints_one_screen_and_finishes(slot: Slot) -> None:
     code = dedent(
         """
         def main():
@@ -94,7 +94,7 @@ def test_plain_script_prints_one_screen_and_finishes(slot: Slot):
 
 
 @POSIX_ONLY
-def test_last_screen_is_what_printed_before_exit(slot: Slot):
+def test_last_screen_is_what_printed_before_exit(slot: Slot) -> None:
     code = "print('start')\nkeys = input()\nprint('end', keys)\n"
     screens, session = play(slot, code, ["q"])
     assert screens == ["start", "end q"]
@@ -102,13 +102,13 @@ def test_last_screen_is_what_printed_before_exit(slot: Slot):
 
 
 @POSIX_ONLY
-def test_input_prompt_is_part_of_the_screen(slot: Slot):
+def test_input_prompt_is_part_of_the_screen(slot: Slot) -> None:
     code = "print('board')\nkeys = input('keys: ')\nprint(keys)\n"
     assert play(slot, code, ["q"])[0] == ["board\nkeys: ", "q"]
 
 
 @POSIX_ONLY
-def test_program_that_asks_first_has_an_empty_first_screen(slot: Slot):
+def test_program_that_asks_first_has_an_empty_first_screen(slot: Slot) -> None:
     assert play(slot, "print(input())\n", ["x"])[0] == ["", "x"]
 
 
@@ -121,20 +121,20 @@ def test_program_that_asks_first_has_an_empty_first_screen(slot: Slot):
         "import sys\nwhile True:\n    print(sys.stdin.buffer.readline())\n",
     ],
 )
-def test_every_read_of_stdin_ends_a_screen(slot: Slot, read: str):
+def test_every_read_of_stdin_ends_a_screen(slot: Slot, read: str) -> None:
     screens = play(slot, read, ["a", "b"])[0]
     assert len(screens) == 3
     assert "a" in screens[1] and "b" in screens[2]
 
 
 @POSIX_ONLY
-def test_the_program_runs_as_main_py(slot: Slot):
+def test_the_program_runs_as_main_py(slot: Slot) -> None:
     code = "import sys\nprint(sys.argv, __name__, sys.path[0] != '')\n"
     assert play(slot, code, [])[0] == ["['main.py'] __main__ True"]
 
 
 @POSIX_ONLY
-def test_crash_reports_traceback_from_main_py_only(slot: Slot):
+def test_crash_reports_traceback_from_main_py_only(slot: Slot) -> None:
     code = "def fail():\n    raise ValueError('boom')\ninput()\nfail()\n"
     with ProgramSession(slot, HOST_LIMITS) as session:
         session.start(code)
@@ -151,7 +151,7 @@ def test_crash_reports_traceback_from_main_py_only(slot: Slot):
 
 
 @POSIX_ONLY
-def test_failed_stdin_read_hides_the_bootstrap(slot: Slot):
+def test_failed_stdin_read_hides_the_bootstrap(slot: Slot) -> None:
     code = "import sys\nsys.stdin.close()\nsys.stdin.readline()\n"
     with pytest.raises(ProgramCrashedError):
         play(slot, code, [""])
@@ -166,7 +166,7 @@ def test_failed_stdin_read_hides_the_bootstrap(slot: Slot):
 
 
 @POSIX_ONLY
-def test_exception_group_members_hide_the_bootstrap(slot: Slot):
+def test_exception_group_members_hide_the_bootstrap(slot: Slot) -> None:
     code = dedent(
         """
         import sys
@@ -188,7 +188,7 @@ def test_exception_group_members_hide_the_bootstrap(slot: Slot):
 
 
 @POSIX_ONLY
-def test_chained_exceptions_hide_the_bootstrap(slot: Slot):
+def test_chained_exceptions_hide_the_bootstrap(slot: Slot) -> None:
     code = dedent(
         """
         try:
@@ -209,7 +209,7 @@ def test_chained_exceptions_hide_the_bootstrap(slot: Slot):
 
 
 @POSIX_ONLY
-def test_exit_after_a_waiting_signal_is_still_checked(slot: Slot):
+def test_exit_after_a_waiting_signal_is_still_checked(slot: Slot) -> None:
     """A crash right after a stray waiting signal is a crash, not a screen."""
     with ProgramSession(slot, HOST_LIMITS) as session:
         session.start("print('board')\nraise SystemExit(3)\n")
@@ -221,7 +221,9 @@ def test_exit_after_a_waiting_signal_is_still_checked(slot: Slot):
 
 
 @POSIX_ONLY
-def test_closed_stdout_past_the_run_deadline_is_a_run_timeout(slot: Slot):
+def test_closed_stdout_past_the_run_deadline_is_a_run_timeout(
+    slot: Slot,
+) -> None:
     limits = SandboxLimits(
         memory_bytes=None, turn_seconds=2.0, run_seconds=0.5
     )
@@ -231,7 +233,7 @@ def test_closed_stdout_past_the_run_deadline_is_a_run_timeout(slot: Slot):
 
 
 @POSIX_ONLY
-def test_syntax_error_reads_like_python_main_py(slot: Slot):
+def test_syntax_error_reads_like_python_main_py(slot: Slot) -> None:
     with ProgramSession(slot, HOST_LIMITS) as session:
         session.start("print('a'\n")
         with pytest.raises(ProgramCrashedError):
@@ -241,7 +243,7 @@ def test_syntax_error_reads_like_python_main_py(slot: Slot):
 
 
 @POSIX_ONLY
-def test_sys_exit_with_a_message_is_a_crash(slot: Slot):
+def test_sys_exit_with_a_message_is_a_crash(slot: Slot) -> None:
     with ProgramSession(slot, HOST_LIMITS) as session:
         session.start("import sys\nsys.exit('bye')\n")
         with pytest.raises(ProgramCrashedError):
@@ -250,7 +252,7 @@ def test_sys_exit_with_a_message_is_a_crash(slot: Slot):
 
 
 @POSIX_ONLY
-def test_exit_is_seen_while_a_child_holds_stdout(slot: Slot):
+def test_exit_is_seen_while_a_child_holds_stdout(slot: Slot) -> None:
     """A background child keeping the pipes open can't hide the exit."""
     code = dedent(
         """
@@ -274,7 +276,7 @@ def test_exit_is_seen_while_a_child_holds_stdout(slot: Slot):
 @POSIX_ONLY
 def test_output_from_a_child_after_the_exit_is_not_on_the_screen(
     slot: Slot,
-):
+) -> None:
     import resource  # POSIX only, like the test.
 
     code = dedent(
@@ -293,7 +295,7 @@ def test_output_from_a_child_after_the_exit_is_not_on_the_screen(
 
 
 @POSIX_ONLY
-def test_input_to_a_program_that_just_exited_finishes_it(slot: Slot):
+def test_input_to_a_program_that_just_exited_finishes_it(slot: Slot) -> None:
     """The exit wasn't seen yet, so the write hits a closed pipe."""
     with ProgramSession(slot, HOST_LIMITS) as session:
         session.start("print('bye')\n")
@@ -306,27 +308,27 @@ def test_input_to_a_program_that_just_exited_finishes_it(slot: Slot):
 
 
 @POSIX_ONLY
-def test_input_after_exit_is_reported(slot: Slot):
+def test_input_after_exit_is_reported(slot: Slot) -> None:
     with pytest.raises(ProgramExitedError):
         play(slot, "print('only')\n", [""])
 
 
 @POSIX_ONLY
-def test_turn_timeout(slot: Slot):
+def test_turn_timeout(slot: Slot) -> None:
     limits = SandboxLimits(memory_bytes=None, turn_seconds=0.3)
     with pytest.raises(TurnTimeoutError):
         play(slot, "input()\nwhile True:\n    pass\n", [""], limits)
 
 
 @POSIX_ONLY
-def test_first_screen_has_a_turn_deadline_too(slot: Slot):
+def test_first_screen_has_a_turn_deadline_too(slot: Slot) -> None:
     limits = SandboxLimits(memory_bytes=None, turn_seconds=0.3)
     with pytest.raises(TurnTimeoutError):
         play(slot, "while True:\n    pass\n", [], limits)
 
 
 @POSIX_ONLY
-def test_screen_ready_at_the_deadline_is_still_read(slot: Slot):
+def test_screen_ready_at_the_deadline_is_still_read(slot: Slot) -> None:
     with ProgramSession(slot, HOST_LIMITS) as session:
         session.start("print('ready')\ninput()\n")
         time.sleep(0.3)
@@ -335,7 +337,7 @@ def test_screen_ready_at_the_deadline_is_still_read(slot: Slot):
 
 
 @POSIX_ONLY
-def test_run_timeout(slot: Slot):
+def test_run_timeout(slot: Slot) -> None:
     limits = SandboxLimits(
         memory_bytes=None, turn_seconds=2.0, run_seconds=0.5
     )
@@ -344,21 +346,21 @@ def test_run_timeout(slot: Slot):
 
 
 @POSIX_ONLY
-def test_stdout_output_limit(slot: Slot):
+def test_stdout_output_limit(slot: Slot) -> None:
     limits = SandboxLimits(memory_bytes=None, output_bytes=1000)
     with pytest.raises(OutputLimitError):
         play(slot, "input()\nprint('x' * 5000)\n", [""], limits)
 
 
 @POSIX_ONLY
-def test_output_limit_is_per_screen(slot: Slot):
+def test_output_limit_is_per_screen(slot: Slot) -> None:
     limits = SandboxLimits(memory_bytes=None, output_bytes=1000)
     code = "while True:\n    print('x' * 600)\n    input()\n"
     assert len(play(slot, code, ["", ""], limits)[0]) == 3
 
 
 @POSIX_ONLY
-def test_stderr_output_limit_keeps_the_start(slot: Slot):
+def test_stderr_output_limit_keeps_the_start(slot: Slot) -> None:
     limits = SandboxLimits(memory_bytes=None, output_bytes=1000)
     code = "import sys\ninput()\nsys.stderr.write('e' * 5000)\n"
     code += "import time\ntime.sleep(5)\n"
@@ -371,7 +373,7 @@ def test_stderr_output_limit_keeps_the_start(slot: Slot):
 
 
 @POSIX_ONLY
-def test_closed_stdout_on_live_program_is_a_timeout(slot: Slot):
+def test_closed_stdout_on_live_program_is_a_timeout(slot: Slot) -> None:
     limits = SandboxLimits(memory_bytes=None, turn_seconds=0.5)
     code = "import os, time\ninput()\nos.close(1)\ntime.sleep(5)\n"
     with pytest.raises(TurnTimeoutError):
@@ -379,7 +381,7 @@ def test_closed_stdout_on_live_program_is_a_timeout(slot: Slot):
 
 
 @POSIX_ONLY
-def test_program_that_closes_the_waiting_pipe_times_out(slot: Slot):
+def test_program_that_closes_the_waiting_pipe_times_out(slot: Slot) -> None:
     """Sabotaging the input signal only hurts the program itself."""
     limits = SandboxLimits(memory_bytes=None, turn_seconds=0.5)
     code = "import os\nos.closerange(3, 100)\nprint('a')\ninput()\n"
@@ -388,14 +390,14 @@ def test_program_that_closes_the_waiting_pipe_times_out(slot: Slot):
 
 
 @POSIX_ONLY
-def test_slot_folder_is_emptied(slot: Slot):
+def test_slot_folder_is_emptied(slot: Slot) -> None:
     code = "input()\nopen('left.txt', 'w').write('x')\n"
     play(slot, code, [""])
     assert list(slot.directory.iterdir()) == []
 
 
 @POSIX_ONLY
-def test_launch_failure_is_a_launch_error(slot: Slot):
+def test_launch_failure_is_a_launch_error(slot: Slot) -> None:
     limits = SandboxLimits(memory_bytes=None, code_bytes=5)
     with ProgramSession(slot, limits) as session:
         with pytest.raises(LaunchError, match="larger than the limit"):
@@ -403,7 +405,7 @@ def test_launch_failure_is_a_launch_error(slot: Slot):
 
 
 @POSIX_ONLY
-def test_launcher_that_never_reports_is_a_launch_error(slot: Slot):
+def test_launcher_that_never_reports_is_a_launch_error(slot: Slot) -> None:
     session = ProgramSession(slot, HOST_LIMITS)
     session._run_deadline = 0.0
     read_end, write_end = os.pipe()
@@ -415,7 +417,9 @@ def test_launcher_that_never_reports_is_a_launch_error(slot: Slot):
 
 
 @POSIX_ONLY
-def test_launcher_that_never_reads_the_code_is_a_launch_error(slot: Slot):
+def test_launcher_that_never_reads_the_code_is_a_launch_error(
+    slot: Slot,
+) -> None:
     with ProgramSession(slot, HOST_LIMITS) as session:
         with mock.patch.object(
             session, "_write", side_effect=RunTimeoutError("full")
@@ -424,7 +428,7 @@ def test_launcher_that_never_reads_the_code_is_a_launch_error(slot: Slot):
                 session.start("print('hi')")
 
 
-def test_spawn_failure_is_a_launch_error(slot: Slot):
+def test_spawn_failure_is_a_launch_error(slot: Slot) -> None:
     with ProgramSession(slot, HOST_LIMITS) as session:
         with mock.patch(
             "src.runner.session.subprocess.Popen",
@@ -435,7 +439,9 @@ def test_spawn_failure_is_a_launch_error(slot: Slot):
 
 
 @POSIX_ONLY
-def test_program_that_never_reads_input_cannot_stall_the_run(slot: Slot):
+def test_program_that_never_reads_input_cannot_stall_the_run(
+    slot: Slot,
+) -> None:
     """Lines sent to a program that never reads fill stdin; the turn ends.
 
     The container suite plays the hostile version, which forges the
@@ -452,7 +458,7 @@ def test_program_that_never_reads_input_cannot_stall_the_run(slot: Slot):
     assert time.monotonic() - started < 2
 
 
-def test_close_before_start_does_nothing(slot: Slot):
+def test_close_before_start_does_nothing(slot: Slot) -> None:
     ProgramSession(slot, HOST_LIMITS).close()
 
 
@@ -465,7 +471,7 @@ def reap_with(tmp_path: Path, reaper: mock.Mock) -> mock.Mock:
     return popen
 
 
-def test_reap_in_slot_mode_uses_the_launcher(tmp_path: Path):
+def test_reap_in_slot_mode_uses_the_launcher(tmp_path: Path) -> None:
     reaper = mock.Mock()
     reaper.wait.return_value = 0
     popen = reap_with(tmp_path, reaper)
@@ -478,7 +484,7 @@ def test_reap_in_slot_mode_uses_the_launcher(tmp_path: Path):
     reaper.wait.assert_called_once_with(timeout=REAP_TIMEOUT_SECONDS)
 
 
-def test_failed_reap_compromises_the_slot(tmp_path: Path):
+def test_failed_reap_compromises_the_slot(tmp_path: Path) -> None:
     reaper = mock.Mock()
     reaper.wait.return_value = 1
     with pytest.raises(SlotCompromisedError, match="exit code 1"):
@@ -509,7 +515,7 @@ def test_hung_reaper_compromises_the_slot(
 
 
 @POSIX_ONLY
-def test_reap_tolerates_a_group_of_only_zombies(slot: Slot):
+def test_reap_tolerates_a_group_of_only_zombies(slot: Slot) -> None:
     """MacOS answers EPERM to killpg when only zombies are left."""
     session = ProgramSession(slot, HOST_LIMITS)
     (slot.directory / "left.txt").write_text("x")
@@ -521,7 +527,7 @@ def test_reap_tolerates_a_group_of_only_zombies(slot: Slot):
 
 
 @POSIX_ONLY
-def test_uncleanable_folder_compromises_the_slot(slot: Slot):
+def test_uncleanable_folder_compromises_the_slot(slot: Slot) -> None:
     session = ProgramSession(slot, HOST_LIMITS)
     with (
         mock.patch(
@@ -534,7 +540,7 @@ def test_uncleanable_folder_compromises_the_slot(slot: Slot):
 
 
 @POSIX_ONLY
-def test_survivor_after_reap_compromises_the_slot(slot: Slot):
+def test_survivor_after_reap_compromises_the_slot(slot: Slot) -> None:
     session = ProgramSession(slot, HOST_LIMITS)
     process = mock.Mock(pid=999999999)
     process.wait.side_effect = subprocess.TimeoutExpired("x", 1)
@@ -544,7 +550,7 @@ def test_survivor_after_reap_compromises_the_slot(slot: Slot):
     process.stdout.close.assert_called_once()
 
 
-def test_spurious_wakeup_reads_nothing(slot: Slot):
+def test_spurious_wakeup_reads_nothing(slot: Slot) -> None:
     session = ProgramSession(slot, HOST_LIMITS)
     session._process = mock.Mock()
     read_end, write_end = os.pipe()
@@ -562,7 +568,7 @@ def test_spurious_wakeup_reads_nothing(slot: Slot):
         os.close(write_end)
 
 
-def test_pump_with_nothing_to_watch_just_waits(slot: Slot):
+def test_pump_with_nothing_to_watch_just_waits(slot: Slot) -> None:
     session = ProgramSession(slot, HOST_LIMITS)
     started = time.monotonic()
     assert session._pump(0.05) is False
@@ -572,7 +578,7 @@ def test_pump_with_nothing_to_watch_just_waits(slot: Slot):
 @pytest.mark.parametrize("failing_pipe", [0, 1])
 def test_pipe_failure_is_a_launch_error_without_leaks(
     slot: Slot, failing_pipe: int
-):
+) -> None:
     made: list[int] = []
     real_pipe = os.pipe
 
@@ -595,7 +601,7 @@ def test_pipe_failure_is_a_launch_error_without_leaks(
 
 def test_status_wait_failure_is_a_launch_error_and_closes_the_pipe(
     slot: Slot,
-):
+) -> None:
     session = ProgramSession(slot, HOST_LIMITS)
     read_end, write_end = os.pipe()
     try:

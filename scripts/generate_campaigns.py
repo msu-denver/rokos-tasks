@@ -73,6 +73,11 @@ SEED_FOLDER_REFUSED = (
     "Stopped: --out can't be the hand-written seed folder; generated "
     "campaigns only ever play in the runner."
 )
+# Live runs record every call in the database, so it must be up first.
+DATABASE_DOWN = (
+    "The database isn't reachable, so spending can't be checked or "
+    "recorded. Start it with `make db`, and run `make migrate` once."
+)
 
 
 class SeedFolderError(Exception):
@@ -82,13 +87,6 @@ class SeedFolderError(Exception):
 def in_seed_folder(path: Path) -> bool:
     """Return True if ``path``, links followed, is in the seed folder."""
     return paths.in_seed_folder(path, SEED_DIR)
-
-
-# Live runs record every call in the database, so it must be up first.
-DATABASE_DOWN = (
-    "The database isn't reachable, so spending can't be checked or "
-    "recorded. Start it with `make db`, and run `make migrate` once."
-)
 
 
 class FilePool:

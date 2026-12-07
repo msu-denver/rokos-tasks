@@ -30,7 +30,7 @@ class TestValidateCampaignsScript:
     """Tests for validate_campaigns CLI utility."""
 
     def test_validate_all_empty_directory(self, tmp_path: Path) -> None:
-        """Verify exits 0 when no campaign files are found."""
+        """Verify exits 1 when the named campaign file does not exist."""
         ret = validate_campaigns.main(
             ["scripts/validate_campaigns.py", str(tmp_path / "none.json")]
         )

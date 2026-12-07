@@ -54,20 +54,17 @@ WITHHELD_VARIABLES = (
 WITHHELD_PREFIXES = ("AZURE_",)
 # Withheld but not secret: its value ("yes") is redacted from nothing.
 NOT_SECRET = "CONFIRM_LIVE"
+# Every token is at least one byte, so a prompt's UTF-8 size is a true
+# upper bound on its input tokens; this covers the chat formatting around it.
+MESSAGE_OVERHEAD_TOKENS = 100
+
+_OPEN_WITHOUT_REDIRECTS = urllib.request.build_opener(NoRedirects()).open
 
 
 def _withheld(name: str) -> bool:
     """Return True if a variable must not reach a local command."""
     upper = name.upper()
     return upper in WITHHELD_VARIABLES or upper.startswith(WITHHELD_PREFIXES)
-
-
-# Every token is at least one byte, so a prompt's UTF-8 size is a true
-# upper bound on its input tokens; this covers the chat formatting around it.
-MESSAGE_OVERHEAD_TOKENS = 100
-
-
-_OPEN_WITHOUT_REDIRECTS = urllib.request.build_opener(NoRedirects()).open
 
 
 class LlmRefusedError(LlmUnavailableError):

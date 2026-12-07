@@ -25,6 +25,8 @@ from src.data.models.game_run import GameRun
 from tests.conftest import requires_host_play
 from tests.e2e.support import PASS_LINES, selector, start_run, write_code
 
+pytestmark = pytest.mark.e2e
+
 WORKER_SOURCE = (
     Path(__file__).resolve().parents[2]
     / "src"
@@ -33,8 +35,6 @@ WORKER_SOURCE = (
     / "js"
     / "pyodide_worker.js"
 )
-
-pytestmark = pytest.mark.e2e
 
 PYTHON_SECONDS = 60
 EXECUTION_SECONDS = 10
@@ -832,7 +832,6 @@ def test_keys_run_and_submit_match(
     _assert_idle(browser)
 
 
-@pytest.mark.e2e
 def test_blocked_python_download_names_the_cdn(
     browser: webdriver.Chrome,
     live_server: str,
@@ -876,7 +875,6 @@ def test_blocked_python_download_names_the_cdn(
     assert browser.find_element(*selector("game-submit")).is_enabled()
 
 
-@pytest.mark.e2e
 def test_failed_python_start_names_the_cdn(
     browser: webdriver.Chrome,
     live_server: str,
@@ -916,7 +914,6 @@ def test_failed_python_start_names_the_cdn(
     assert browser.find_element(*selector("game-submit")).is_enabled()
 
 
-@pytest.mark.e2e
 def test_failed_python_start_is_retried(
     browser: webdriver.Chrome,
     live_server: str,

@@ -20,6 +20,8 @@ from src.data.repositories.campaign_repository import CampaignRepository
 from src.data.repositories.user_repository import UserRepository
 from tests.e2e.support import start_run
 
+pytestmark = pytest.mark.e2e
+
 
 def _selector(test_id: str) -> tuple[str, str]:
     return By.CSS_SELECTOR, f'[data-testid="{test_id}"]'
@@ -69,7 +71,6 @@ def _set_viewport(browser: webdriver.Chrome, width: int, height: int) -> None:
     )
 
 
-@pytest.mark.e2e
 def test_start_beginner_run(
     browser: webdriver.Chrome,
     live_server: str,
@@ -141,7 +142,6 @@ def test_start_beginner_run(
     ready.until(expected_conditions.url_to_be(first_url))
 
 
-@pytest.mark.e2e
 def test_cancel_then_confirm_new_run(
     browser: webdriver.Chrome,
     live_server: str,
@@ -188,7 +188,6 @@ def test_cancel_then_confirm_new_run(
     assert browser.current_url != first_url
 
 
-@pytest.mark.e2e
 def test_game_editor_restores_pending_and_empty_drafts(
     browser: webdriver.Chrome,
     live_server: str,
@@ -275,7 +274,6 @@ def test_game_editor_restores_pending_and_empty_drafts(
         previous = draft
 
 
-@pytest.mark.e2e
 def test_python_editor_pairs_quotes_and_completes_with_tab(
     browser: webdriver.Chrome,
     live_server: str,
@@ -324,7 +322,6 @@ def test_python_editor_pairs_quotes_and_completes_with_tab(
         )
 
 
-@pytest.mark.e2e
 def test_editor_falls_back_to_autosaving_textarea(
     browser: webdriver.Chrome,
     live_server: str,
@@ -357,7 +354,6 @@ def test_editor_falls_back_to_autosaving_textarea(
     )
 
 
-@pytest.mark.e2e
 def test_generated_campaign_opens_like_a_seed(
     browser: webdriver.Chrome,
     live_server: str,

@@ -20,6 +20,8 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.support import expected_conditions
 from selenium.webdriver.support.ui import WebDriverWait
 
+pytestmark = pytest.mark.e2e
+
 ROOT = Path(__file__).resolve().parents[2]
 PAGE = ROOT / "deploy" / "wake-page"
 GAME_CSS = ROOT / "src" / "presentation" / "static" / "css"
@@ -34,7 +36,6 @@ FILES = {
 TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
 # Polls are 2 s apart; a full wake takes a few polls.
 WAIT_SECONDS = 20
-
 
 ASLEEP = (200, '{"vm": "asleep", "app": false}')
 RUNNING = (200, '{"vm": "running", "app": false}')
@@ -139,7 +140,6 @@ def _polled(stub: WakeStub, count: int) -> Callable[[object], bool]:
     return lambda _: stub.polls >= target
 
 
-@pytest.mark.e2e
 def test_page_wakes_the_server_and_sends_the_player_to_the_game(
     browser: webdriver.Chrome, wake_site: tuple[str, WakeStub]
 ) -> None:
@@ -166,7 +166,6 @@ def test_page_wakes_the_server_and_sends_the_player_to_the_game(
     assert browser.title == "The game"
 
 
-@pytest.mark.e2e
 def test_page_offers_a_retry_when_the_function_fails(
     browser: webdriver.Chrome, wake_site: tuple[str, WakeStub]
 ) -> None:
@@ -193,7 +192,6 @@ def test_page_offers_a_retry_when_the_function_fails(
     _wait(browser).until(expected_conditions.url_to_be(f"{base}/game"))
 
 
-@pytest.mark.e2e
 def test_page_gives_up_on_a_request_that_never_returns(
     browser: webdriver.Chrome, wake_site: tuple[str, WakeStub]
 ) -> None:

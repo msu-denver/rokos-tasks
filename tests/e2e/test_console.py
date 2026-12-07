@@ -18,6 +18,8 @@ from sqlalchemy.orm import Session
 
 from tests.e2e.support import selector, start_run, write_code
 
+pytestmark = pytest.mark.e2e
+
 DRAG_PIXELS = 24
 # The handle's arrow-key step is --space-4 and its page step --grid-size.
 KEY_STEP = 16
@@ -84,7 +86,6 @@ def _drag(browser: webdriver.Chrome, handle: WebElement, pixels: int):
     ).release().perform()
 
 
-@pytest.mark.e2e
 def test_console_starts_collapsed_and_toggles(
     browser: webdriver.Chrome,
     live_server: str,
@@ -113,7 +114,6 @@ def test_console_starts_collapsed_and_toggles(
     assert not body.is_displayed()
 
 
-@pytest.mark.e2e
 def test_dragging_the_handle_trades_editor_height(
     browser: webdriver.Chrome,
     live_server: str,
@@ -133,7 +133,6 @@ def test_dragging_the_handle_trades_editor_height(
     assert _value(handle, "valuenow") == _console_height(browser)
 
 
-@pytest.mark.e2e
 def test_stacked_layout_trades_editor_height_too(
     browser: webdriver.Chrome,
     live_server: str,
@@ -157,7 +156,6 @@ def test_stacked_layout_trades_editor_height_too(
     assert _editor_height(browser) == editor_before - grown
 
 
-@pytest.mark.e2e
 def test_handle_resizes_with_keys_within_limits(
     browser: webdriver.Chrome,
     live_server: str,
@@ -198,7 +196,6 @@ def test_handle_resizes_with_keys_within_limits(
     assert _value(handle, "valuenow") == _value(handle, "valuemax")
 
 
-@pytest.mark.e2e
 def test_window_resize_clamps_then_restores_the_size(
     browser: webdriver.Chrome,
     live_server: str,
@@ -227,7 +224,6 @@ def test_window_resize_clamps_then_restores_the_size(
     assert _console_height(browser) == preferred
 
 
-@pytest.mark.e2e
 def test_new_verdict_opens_and_announces(
     browser: webdriver.Chrome,
     live_server: str,
@@ -258,7 +254,6 @@ def test_new_verdict_opens_and_announces(
     assert status.get_attribute("textContent") == expected
 
 
-@pytest.mark.e2e
 def test_wide_output_scrolls_inside_the_console(
     browser: webdriver.Chrome,
     live_server: str,
@@ -290,7 +285,6 @@ def test_wide_output_scrolls_inside_the_console(
     )
 
 
-@pytest.mark.e2e
 def test_console_layout_survives_a_reload(
     browser: webdriver.Chrome,
     live_server: str,
@@ -325,7 +319,6 @@ def test_console_layout_survives_a_reload(
     assert _console_height(browser) == resized
 
 
-@pytest.mark.e2e
 def test_unreadable_saved_layout_falls_back(
     browser: webdriver.Chrome,
     live_server: str,
