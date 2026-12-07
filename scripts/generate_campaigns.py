@@ -47,7 +47,7 @@ from src.business.runner_client import (  # noqa: E402
     RunnerUnavailableError,
 )
 from src.business.runner_transport import (  # noqa: E402
-    ComposeExecRunnerTransport,
+    default_runner_transport,
 )
 from src.business.service_factory import (  # noqa: E402
     build_budget_ledger,
@@ -257,9 +257,8 @@ def main(argv: list[str]) -> int:
         return 1
     mode = "command" if args.local or args.backend else llm_mode()
     db.init(os.getenv("DATABASE_URL", DEFAULT_DATABASE_URL))
-    player = RunnerCheckPlayer(
-        RunnerClient(transport=ComposeExecRunnerTransport())
-    )
+    transport = default_runner_transport()
+    player = RunnerCheckPlayer(RunnerClient(transport=transport))
     accepted = attempted = 0
     short: list[str] = []
     try:
@@ -309,6 +308,7 @@ def main(argv: list[str]) -> int:
         print(f"Stopped: {DATABASE_DOWN}", file=sys.stderr)
         return 1
     finally:
+        transport.close()
         print_spend(mode)
         db.remove()
     if not attempted:

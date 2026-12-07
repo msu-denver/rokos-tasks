@@ -11,6 +11,7 @@ Author(s): Tyler Black
 import json
 import os
 import sys
+from contextlib import closing
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parent.parent
@@ -32,6 +33,7 @@ from src.business.runner_client import (  # noqa: E402
     RunnerUnavailableError,
 )
 from src.business.runner_transport import (  # noqa: E402
+    RunnerTransport,
     default_runner_transport,
 )
 from src.data.database import db  # noqa: E402
@@ -63,16 +65,24 @@ def source_of(directory: Path) -> str:
     )
 
 
-def player_for(source: str, directory: Path) -> CheckPlayer | None:
+def player_for(
+    source: str, directory: Path, transport: RunnerTransport | None = None
+) -> CheckPlayer | None:
     """Return the runner-backed player for generated files, else None.
 
     LLM-written campaigns are only ever played in the runner sandbox, so a
     folder of them needs the runner (``make runner``).
+
+    Args:
+        source: ``"seed"`` or ``"generated"``.
+        directory: The folder of campaign files.
+        transport: Reaches the runner. Pass one to share it across folders
+            and close it afterwards; the default opens its own.
     """
     if source == "seed" or not any(directory.rglob("*.json")):
         return None
     return RunnerCheckPlayer(
-        RunnerClient(transport=default_runner_transport())
+        RunnerClient(transport=transport or default_runner_transport())
     )
 
 
@@ -99,16 +109,18 @@ def seed_campaigns(
     repo = CampaignRepository(session)
     try:
         loader = SeedLoader(repo)
-        loaded = [
-            campaign
-            for directory, source in directories
-            for campaign in loader.load_directory(
-                directory,
-                source,
-                player_for(source, directory) if replay else None,
-                replay,
-            )
-        ]
+        loaded = []
+        # One transport for every folder, closed even if a load fails.
+        with closing(default_runner_transport()) as transport:
+            for directory, source in directories:
+                player = (
+                    player_for(source, directory, transport)
+                    if replay
+                    else None
+                )
+                loaded.extend(
+                    loader.load_directory(directory, source, player, replay)
+                )
         repo.commit()
         print(f"Successfully seeded {len(loaded)} campaign(s).")
         return 0

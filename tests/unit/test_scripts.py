@@ -12,6 +12,10 @@ import pytest
 from sqlalchemy.exc import SQLAlchemyError
 
 from scripts import seed, validate_campaigns
+from src.business.campaigns.check_runner import (
+    TrustedSeedPlayer,
+    host_play_supported,
+)
 from src.business.campaigns.seed_loader import CampaignValidationError
 
 FIXTURE_PATH = (
@@ -32,8 +36,16 @@ class TestValidateCampaignsScript:
         )
         assert ret == 1
 
-    def test_validate_valid_file(self) -> None:
+    def test_validate_valid_file(
+        self, monkeypatch: pytest.MonkeyPatch, local_runner: str
+    ) -> None:
         """Verify exits 0 on valid campaign fixture."""
+        # The fixture is outside the seed folder, so the script plays it
+        # in the runner. Where this machine can play programs that is the
+        # in-process runner, so the unit tests need no Docker; Windows
+        # can't, so there the script still reaches the Docker runner.
+        if host_play_supported():
+            monkeypatch.setenv("RUNNER_URL", local_runner)
         ret = validate_campaigns.main(
             ["scripts/validate_campaigns.py", str(FIXTURE_PATH)]
         )
@@ -43,6 +55,11 @@ class TestValidateCampaignsScript:
         self, capsys: pytest.CaptureFixture[str]
     ) -> None:
         """On Windows, the script says which checks it couldn't run."""
+        # A seed, because only seeds are played on the host: a file from
+        # anywhere else goes to the runner and never takes this path.
+        seed_file = (
+            validate_campaigns.SEED_DIR / "beginner" / "traffic_light.json"
+        )
         with (
             patch(
                 "scripts.validate_campaigns.host_play_supported",
@@ -52,12 +69,14 @@ class TestValidateCampaignsScript:
                 "src.business.campaigns.validator.host_play_supported",
                 return_value=False,
             ),
+            patch.object(TrustedSeedPlayer, "grade") as grade,
         ):
             ret = validate_campaigns.main(
-                ["scripts/validate_campaigns.py", str(FIXTURE_PATH)]
+                ["scripts/validate_campaigns.py", str(seed_file)]
             )
         assert ret == 0
         assert "CI runs every check" in capsys.readouterr().out
+        grade.assert_not_called()
 
     def test_validate_invalid_file(self, tmp_path: Path) -> None:
         """Verify exits 1 when validation fails."""

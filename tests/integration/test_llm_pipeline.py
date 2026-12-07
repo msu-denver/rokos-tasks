@@ -13,6 +13,7 @@ import io
 import json
 import logging
 import urllib.error
+from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -49,7 +50,7 @@ from src.business.llm.settings import (
 )
 from src.business.llm.topics import TopicPicker
 from src.business.runner_client import RunnerClient
-from src.business.runner_transport import ComposeExecRunnerTransport
+from src.business.runner_transport import ComposeRelayRunnerTransport
 from src.data.repositories.campaign_repository import CampaignRepository
 from src.data.repositories.llm_usage_repository import LlmUsageRepository
 from src.data.repositories.run_repository import RunRepository
@@ -72,15 +73,15 @@ def write_recording(tmp_path: Path, exchanges: list[dict]) -> Path:
 
 
 @pytest.fixture(scope="module")
-def sandbox_player() -> RunnerCheckPlayer:
+def sandbox_player() -> Iterator[RunnerCheckPlayer]:
     """Play LLM-written programs in the real runner container (AC6).
 
     Never the host-mode runner: recorded LLM programs only ever run in
-    the sandbox, even in tests (`make test` starts the runner).
+    the sandbox, even in tests (`make test` starts the runner). The
+    module's tests share one relay into the container.
     """
-    return RunnerCheckPlayer(
-        RunnerClient(transport=ComposeExecRunnerTransport())
-    )
+    with ComposeRelayRunnerTransport() as transport:
+        yield RunnerCheckPlayer(RunnerClient(transport=transport))
 
 
 def generator_for(

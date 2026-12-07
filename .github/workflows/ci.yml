@@ -112,13 +112,11 @@ jobs:
               --ignore=tests/e2e
               --ignore=tests/runner
               --ignore=tests/integration/test_llm_pipeline.py
-              --ignore=tests/unit/test_scripts.py
           - name: sandbox
             deps: db runner
             args: >-
               tests/runner
               tests/integration/test_llm_pipeline.py
-              tests/unit/test_scripts.py
     services:
       postgres:
         image: postgres:17
