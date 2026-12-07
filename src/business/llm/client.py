@@ -24,7 +24,10 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from src.business.config_files import ConfigError
+from src.business.llm.azure_identity import ManagedIdentityToken, NoRedirects
 from src.business.llm.budget import BudgetLedger, Usage
+from src.business.llm.errors import LlmError as LlmError
+from src.business.llm.errors import LlmUnavailableError as LlmUnavailableError
 from src.business.llm.settings import (
     LLM_CONFIG,
     LlmSettings,
@@ -64,23 +67,7 @@ def _withheld(name: str) -> bool:
 MESSAGE_OVERHEAD_TOKENS = 100
 
 
-class _NoRedirects(urllib.request.HTTPRedirectHandler):
-    """Refuse redirects, so the API key is never sent to another host."""
-
-    def redirect_request(self, *_: Any) -> None:
-        """Return None: urllib then raises the 3xx as an HTTPError."""
-        return None
-
-
-_OPEN_WITHOUT_REDIRECTS = urllib.request.build_opener(_NoRedirects()).open
-
-
-class LlmError(Exception):
-    """Base class for every LLM failure."""
-
-
-class LlmUnavailableError(LlmError):
-    """The model couldn't answer (network, HTTP error, timeout, command)."""
+_OPEN_WITHOUT_REDIRECTS = urllib.request.build_opener(NoRedirects()).open
 
 
 class LlmRefusedError(LlmUnavailableError):
@@ -217,10 +204,13 @@ class LiveLlmClient:
         settings: LlmSettings,
         ledger: BudgetLedger,
         opener: Callable[..., Any] = _OPEN_WITHOUT_REDIRECTS,
+        *,
+        token_provider: Callable[[], str] | None = None,
     ) -> None:
-        """Call ``endpoint`` with ``api_key``, within ``ledger``'s caps."""
+        """Call Azure with the selected credential and the ledger's caps."""
         self._url = chat_completions_url(endpoint)
         self._api_key = api_key
+        self._token_provider = token_provider
         self._settings = settings
         self._ledger = ledger
         self._open = opener
@@ -280,15 +270,28 @@ class LiveLlmClient:
             },
         }
 
+    def _credential(self) -> tuple[dict[str, str], str, str]:
+        """Return the auth header, its secret, and the secret's redaction.
+
+        Raises:
+            LlmRefusedError: If no managed-identity token is available
+                (nothing was sent, so nothing was charged).
+        """
+        if self._token_provider is None:
+            return {"api-key": self._api_key}, self._api_key, "[key]"
+        try:
+            token = self._token_provider()
+        except LlmUnavailableError as error:
+            raise LlmRefusedError(str(error)) from error
+        return {"Authorization": f"Bearer {token}"}, token, "[token]"
+
     def _post(self, body: dict[str, Any]) -> dict[str, Any]:
         """POST ``body`` and return the decoded reply."""
+        auth, secret, redacted = self._credential()
         http_request = urllib.request.Request(
             self._url,
             data=json.dumps(body).encode(),
-            headers={
-                "Content-Type": "application/json",
-                "api-key": self._api_key,
-            },
+            headers={"Content-Type": "application/json", **auth},
             method="POST",
         )
         try:
@@ -297,9 +300,9 @@ class LiveLlmClient:
             ) as response:
                 return json.loads(response.read())
         except urllib.error.HTTPError as error:
-            # Redact before cutting, so no piece of the key survives.
+            # Redact before cutting, so no piece of the secret survives.
             detail = error.read().decode(errors="replace")
-            detail = detail.replace(self._api_key, "[key]")[:ERROR_SNIPPET]
+            detail = detail.replace(secret, redacted)[:ERROR_SNIPPET]
             message = f"Azure replied {error.code}: {detail}"
             # A 4xx is refused before any work; a 5xx (a gateway timeout)
             # may come after Azure did the work, so it keeps its charge.
@@ -654,7 +657,8 @@ def build_llm_client(
     """Return the client for ``mode`` (LLM_MODE by default).
 
     Live mode also needs the CONFIRM_LIVE confirmation,
-    AZURE_OPENAI_ENDPOINT, and AZURE_OPENAI_API_KEY in the environment.
+    AZURE_OPENAI_ENDPOINT, and either AZURE_OPENAI_API_KEY or
+    AZURE_OPENAI_AUTH set to managed-identity in the environment.
     Nothing ever falls back to live.
 
     Args:
@@ -714,6 +718,23 @@ def _live_client(
             f"{LIVE_CONFIRMATION} to confirm"
         )
     endpoint = environ.get("AZURE_OPENAI_ENDPOINT", "")
+    auth = environ.get("AZURE_OPENAI_AUTH", "")
+    if auth == "managed-identity":
+        if not endpoint:
+            raise LiveModeNotConfirmedError(
+                "live mode needs AZURE_OPENAI_ENDPOINT"
+            )
+        return LiveLlmClient(
+            endpoint,
+            "",
+            settings,
+            ledger_factory(),
+            token_provider=ManagedIdentityToken().get_token,
+        )
+    if auth:
+        raise LiveModeNotConfirmedError(
+            "AZURE_OPENAI_AUTH must be empty or managed-identity"
+        )
     api_key = environ.get("AZURE_OPENAI_API_KEY", "")
     if not endpoint or not api_key:
         raise LiveModeNotConfirmedError(

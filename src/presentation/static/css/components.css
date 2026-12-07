@@ -270,6 +270,31 @@ surface glint.
       var(--bevel-dark);
 }
 
+/* Admin budget readouts: label left, mono value right */
+.budget-readouts {
+  margin: 0 0 var(--space-6);
+}
+
+.budget-readout {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-2) 0;
+  border-bottom: var(--border-1) solid var(--line);
+}
+
+.budget-readout dt {
+  font-size: var(--text-12);
+  color: var(--muted);
+}
+
+.budget-readout dd {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-14);
+  color: var(--ink-strong);
+}
+
 /* Form fields and labels */
 label,
 .form-label {

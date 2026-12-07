@@ -173,6 +173,11 @@ export CONFIRM_LIVE=yes
 
 The live `make` targets set `LLM_MODE` to `live` themselves.
 
+`AZURE_OPENAI_AUTH` is empty by default, so live mode signs in with
+`AZURE_OPENAI_API_KEY`. On the hosted server (`deploy/azure/README.md`),
+`AZURE_OPENAI_AUTH=managed-identity` signs in with the Azure VM's managed
+identity instead so no key exists; any other value is an error.
+
 **Rules:**
 - **Never put the key in `.env` or any other file.** Agents run in this repo,
   and the policy depends on them never seeing it.
@@ -245,7 +250,7 @@ Edit these files yourself; no agent or code change is needed.
 | Change what kinds of program a tier gets (control panel, board game, text adventure, ...) | `generation.toml` `[tiers.<tier>]` `shapes`. Our code picks one at random with the topic, so campaigns differ in structure, not just story |
 | Use a different model for a job | `llm.toml` `[roles.<job>]` `deployment` and `model` (and a price for it) |
 | Spend less per campaign | Lower `reasoning_effort` (`minimal`, `low`, `medium`, `high`) or `max_output_tokens`, or use a cheaper model for `solver` |
-| Change the caps | `llm.toml` `[budget]`. For one run only: `LLM_TOTAL_BUDGET_USD` / `LLM_DAILY_BUDGET_USD` in the shell |
+| Change the caps | Save on `/admin/budget`, set `LLM_TOTAL_BUDGET_USD` / `LLM_DAILY_BUDGET_USD` in the shell, or edit `llm.toml` `[budget]` (every cap is bounded by `LLM_BUDGET_CEILING_USD`, default `total_usd`) |
 | Keep more campaigns ready | `generation.toml` `[pool]` `fresh_per_tier` (then `make stock-local` so the committed stock matches) |
 | Use another local AI tool or model | `llm.toml` `[command]`: `backend` is the default; each `[command.backends.<name>]` has its command and, under `.roles`, its model per job |
 | Change the Overlord's voice or what the LLM is taught | `config/prompts/_voice.md`, `_contract.md`, `_check_api.md`, `_checks.md` |
@@ -308,6 +313,23 @@ a message naming the file.
   worktree) keeps its own `llm_usage_records`, so `make llm-spend` shows only
   that database's spend. Azure Cost Management is the overall truth (it lags
   about a day).
+
+### Cap order and ceiling
+
+The total and daily caps are chosen in this order:
+
+1. Caps saved on the admin page (`/admin/budget`), when an admin has saved any.
+2. Otherwise `LLM_TOTAL_BUDGET_USD` and `LLM_DAILY_BUDGET_USD` from the
+   environment.
+3. Otherwise `total_usd` and `daily_usd` in `config/llm.toml` `[budget]`.
+
+Whichever source is used, each cap is lowered to `LLM_BUDGET_CEILING_USD` if
+it is above it. `LLM_BUDGET_CEILING_USD` is read only from the environment and
+can be at most `1000` (on the hosted server it is `60`; see
+`deploy/azure/README.md`). If unset, the ceiling is `llm.toml`'s `total_usd`
+(`85` today), so setting `LLM_TOTAL_BUDGET_USD=100` without raising the ceiling
+gives a cap of `85` with no warning. The admin page cannot raise the ceiling
+and refuses any cap above it.
 
 ---
 

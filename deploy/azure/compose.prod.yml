@@ -1,0 +1,55 @@
+# File: compose.prod.yml
+# Description: Production overrides for the Azure VM, applied on top of
+#     docker-compose.yml by vm/compose.sh. Caddy is the only service with
+#     public ports (HTTPS); Postgres and the web app publish nothing.
+#     Every value comes from /etc/rokos/prod.env on the VM (root-only),
+#     never from the repo. Live LLM mode reaches only the refill job, and
+#     only after a human runs go-live.sh.
+# Author(s): Tyler Black
+
+services:
+  db:
+    ports: !reset []
+    restart: unless-stopped
+
+  runner:
+    restart: unless-stopped
+
+  web:
+    ports: !reset []
+    restart: unless-stopped
+    environment:
+      # The web app never calls the LLM, whatever the refill job does.
+      LLM_MODE: fake
+      TRUST_PROXY_HEADERS: "1"
+      SESSION_COOKIE_SECURE: "1"
+      LLM_TOTAL_BUDGET_USD: ${LLM_TOTAL_BUDGET_USD:?}
+      LLM_DAILY_BUDGET_USD: ${LLM_DAILY_BUDGET_USD:?}
+      LLM_BUDGET_CEILING_USD: ${LLM_BUDGET_CEILING_USD:?}
+
+  refill:
+    environment:
+      AZURE_OPENAI_AUTH: ${AZURE_OPENAI_AUTH:-}
+      LLM_BUDGET_CEILING_USD: ${LLM_BUDGET_CEILING_USD:?}
+
+  caddy:
+    image: caddy:2.10-alpine
+    restart: unless-stopped
+    depends_on:
+      - web
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      SITE_HOST: ${SITE_HOST:?}
+    volumes:
+      - ./deploy/azure/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+      - /var/log/rokos-caddy:/var/log/caddy
+    networks:
+      - default
+
+volumes:
+  caddy_data:
+  caddy_config:

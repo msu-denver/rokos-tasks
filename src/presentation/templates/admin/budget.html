@@ -1,0 +1,68 @@
+{#
+File: budget.html
+Description: Admin-only page that shows the LLM spend against its caps and
+    sets the daily and total caps, up to the server's ceiling.
+Author(s): Tyler Black
+#}
+{% extends "base.html" %}
+
+{% block title %}Budget - Roko's Tasks{% endblock %}
+
+{% block content %}
+<div class="floating-panel floating-panel--form">
+  <h1 data-testid="budget-title">Budget</h1>
+
+  <dl class="budget-readouts">
+    <div class="budget-readout">
+      <dt>Today</dt>
+      <dd data-testid="budget-today">${{ "%.2f"|format(status.spent_today_usd) }} / ${{ "%.2f"|format(status.daily_cap_usd) }}</dd>
+    </div>
+    <div class="budget-readout">
+      <dt>Total</dt>
+      <dd data-testid="budget-total">${{ "%.2f"|format(status.spent_total_usd) }} / ${{ "%.2f"|format(status.total_cap_usd) }}</dd>
+    </div>
+    <div class="budget-readout">
+      <dt>Ceiling</dt>
+      <dd data-testid="budget-ceiling">${{ "%.2f"|format(status.ceiling_usd) }}</dd>
+    </div>
+  </dl>
+
+  <form method="post" action="{{ url_for('admin.budget') }}" novalidate>
+    {{ form.hidden_tag() }}
+
+    {% if error %}
+      <div class="field-error" role="alert" data-testid="budget-error">{{ error }}</div>
+    {% endif %}
+
+    <div class="form-group">
+      <label for="daily_usd" class="form-label">Daily cap (USD)</label>
+      <input
+        type="text"
+        inputmode="decimal"
+        id="daily_usd"
+        name="daily_usd"
+        value="{{ form.daily_usd.data if form.daily_usd.data is not none else '' }}"
+        class="form-input"
+        data-testid="budget-daily-input"
+      >
+    </div>
+
+    <div class="form-group">
+      <label for="total_usd" class="form-label">Total cap (USD)</label>
+      <input
+        type="text"
+        inputmode="decimal"
+        id="total_usd"
+        name="total_usd"
+        value="{{ form.total_usd.data if form.total_usd.data is not none else '' }}"
+        class="form-input"
+        data-testid="budget-total-input"
+      >
+    </div>
+
+    <button type="submit" class="btn btn-primary" data-testid="budget-submit">
+      Save
+    </button>
+  </form>
+</div>
+{% endblock %}

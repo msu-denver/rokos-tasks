@@ -15,6 +15,7 @@
       "Bash(*CONFIRM_LIVE=yes*)",
       "Bash(*LLM_MODE=live*)",
       "Bash(*openai.azure.com*)",
+    "Bash(*go-live.sh*)",
       "Bash(gh pr merge*)",
       "Bash(gh pr ready*)",
       "Bash(gh pr review * --approve*)",

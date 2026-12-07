@@ -1,0 +1,72 @@
+/*
+File: wake.css
+Description: The loading page's own pieces: a centered panel and a
+    segmented loading bar styled like the game's stage bar. Everything
+    else comes from the game's tokens.css and components.css.
+Author(s): Tyler Black
+*/
+
+.wake {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  padding: var(--space-6);
+}
+
+.wake-panel {
+  inline-size: 100%;
+  margin-block: 0;
+}
+
+.wake-wordmark {
+  display: block;
+  margin-block-end: var(--space-6);
+}
+
+.wake-title {
+  margin-block-end: var(--space-6);
+}
+
+.wake-bar {
+  display: flex;
+  gap: var(--space-1);
+  block-size: var(--space-3);
+}
+
+.wake-bar-cell {
+  flex: 1;
+  background: color-mix(in srgb, var(--muted) 30%, transparent);
+  transition:
+    background-color var(--press-duration) linear,
+    box-shadow var(--press-duration) linear;
+}
+
+.wake-bar-cell--lit {
+  background: var(--cyan);
+  box-shadow: 0 0 var(--glow-tight) var(--glow-cyan);
+}
+
+.wake-readout {
+  display: flex;
+  justify-content: space-between;
+  margin: var(--space-3) 0 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-14);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.wake-failed {
+  margin-block-start: var(--space-6);
+}
+
+.wake-failed-text {
+  margin: 0 0 var(--space-4);
+  color: var(--magenta);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wake-bar-cell {
+    transition: none;
+  }
+}

@@ -12,7 +12,8 @@
 # database. Azure for Students disables the whole subscription at $100, and
 # our cost is an estimate, so the total leaves a margin.
 # LLM_TOTAL_BUDGET_USD and LLM_DAILY_BUDGET_USD in the environment override
-# these for one run.
+# these, a cap saved on the admin page (/admin/budget) overrides both, and
+# every cap is bounded by LLM_BUDGET_CEILING_USD (default: total_usd).
 total_usd = 85.0
 daily_usd = 10.0
 

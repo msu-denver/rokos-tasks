@@ -19,6 +19,8 @@ from urllib.request import HTTPRedirectHandler, Request
 import pytest
 
 from src.business.config_files import ConfigError
+from src.business.llm import azure_identity
+from src.business.llm import client as client_module
 from src.business.llm.budget import BudgetExceededError, BudgetLedger, Usage
 from src.business.llm.client import (
     DEFAULT_MODE,
@@ -892,3 +894,121 @@ def test_wrapped_error_is_redacted(llm_settings: LlmSettings) -> None:
     )
     with pytest.raises(LlmReplyError, match=r"auth failed for \[secret\]"):
         client.complete(REQUEST)
+
+
+def test_managed_identity_uses_only_bearer_header(
+    llm_settings: LlmSettings,
+    live_dependencies: Mock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Select managed identity without a key and send the token to Azure."""
+    identity = Mock(
+        return_value=_response(
+            {"access_token": "dummy.token", "expires_on": "9999999999"}
+        )
+    )
+    live_dependencies.open.return_value = _response(
+        {"choices": [{"message": {"content": json.dumps(REPLY)}}]}
+    )
+    monkeypatch.setattr(azure_identity, "_OPEN_IMDS", identity)
+    # Replace the transport at construction so this test cannot call Azure.
+    monkeypatch.setattr(
+        client_module,
+        "LiveLlmClient",
+        lambda *args, **kwargs: LiveLlmClient(
+            *args, opener=live_dependencies.open, **kwargs
+        ),
+    )
+    llm = build_llm_client(
+        llm_settings,
+        lambda: live_dependencies,
+        mode=LIVE_MODE,
+        environ={
+            LLM_MODE: LIVE_MODE,
+            CONFIRM_LIVE: LIVE_CONFIRMATION,
+            AZURE_ENDPOINT: ENDPOINT,
+            "AZURE_OPENAI_AUTH": "managed-identity",
+        },
+    )
+    assert llm.complete(REQUEST).data == REPLY
+    identity.assert_called_once()
+    request = live_dependencies.open.call_args.args[0]
+    assert request.get_header("Authorization") == "Bearer dummy.token"
+    assert not any(name.lower() == "api-key" for name in request.headers)
+
+
+@pytest.mark.parametrize(
+    ("auth", "confirmation", "endpoint", "message"),
+    [
+        ("unknown", LIVE_CONFIRMATION, ENDPOINT, "must be empty or managed"),
+        ("managed-identity", "", ENDPOINT, "CONFIRM_LIVE"),
+        ("managed-identity", LIVE_CONFIRMATION, "", "AZURE_OPENAI_ENDPOINT"),
+    ],
+)
+def test_invalid_live_auth_selection(
+    llm_settings: LlmSettings,
+    auth: str,
+    confirmation: str,
+    endpoint: str,
+    message: str,
+) -> None:
+    """Reject incomplete or unknown auth without building a ledger."""
+    ledger_factory = Mock()
+    with pytest.raises(LiveModeNotConfirmedError, match=message):
+        build_llm_client(
+            llm_settings,
+            ledger_factory,
+            mode=LIVE_MODE,
+            environ={
+                LLM_MODE: LIVE_MODE,
+                CONFIRM_LIVE: confirmation,
+                AZURE_ENDPOINT: endpoint,
+                AZURE_KEY: DUMMY_KEY,
+                "AZURE_OPENAI_AUTH": auth,
+            },
+        )
+    ledger_factory.assert_not_called()
+
+
+def test_identity_failure_releases_budget_reservation(
+    llm_settings: LlmSettings, live_dependencies: Mock
+) -> None:
+    """Return the reservation when token retrieval fails before a POST."""
+    client = LiveLlmClient(
+        ENDPOINT,
+        "",
+        llm_settings,
+        live_dependencies,
+        live_dependencies.open,
+        token_provider=Mock(side_effect=LlmUnavailableError("Unavailable.")),
+    )
+    with pytest.raises(LlmUnavailableError, match="Unavailable"):
+        client.complete(REQUEST)
+    live_dependencies.open.assert_not_called()
+    live_dependencies.release.assert_called_once_with(sentinel.reservation)
+
+
+def test_managed_identity_error_redacts_the_token(
+    llm_settings: LlmSettings, live_dependencies: Mock
+) -> None:
+    """Keep the bearer token out of an echoed Azure error body."""
+    token = "dummy.token"
+    live_dependencies.open.side_effect = HTTPError(
+        ENDPOINT,
+        401,
+        "Unauthorized",
+        {},
+        io.BytesIO(f"bad credential {token}".encode()),
+    )
+    client = LiveLlmClient(
+        ENDPOINT,
+        "",
+        llm_settings,
+        live_dependencies,
+        live_dependencies.open,
+        token_provider=lambda: token,
+    )
+    with pytest.raises(LlmRefusedError) as caught:
+        client.complete(REQUEST)
+    assert str(caught.value) == "Azure replied 401: bad credential [token]"
+    live_dependencies.release.assert_called_once_with(sentinel.reservation)

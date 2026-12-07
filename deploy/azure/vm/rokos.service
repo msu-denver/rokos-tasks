@@ -1,0 +1,21 @@
+# File: rokos.service
+# Description: Starts the game's Docker Compose stack at boot (a cold
+#     boot only: a hibernated VM resumes with its containers running).
+# Author(s): Tyler Black
+
+[Unit]
+Description=Roko's Tasks (Docker Compose stack)
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/rokos
+ExecStart=/opt/rokos/deploy/azure/vm/compose.sh up -d --remove-orphans
+ExecStop=/opt/rokos/deploy/azure/vm/compose.sh stop
+TimeoutStartSec=900
+
+[Install]
+WantedBy=multi-user.target

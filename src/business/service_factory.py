@@ -11,6 +11,7 @@ from functools import partial
 from pathlib import Path
 
 from src.business.auth_service import AuthService
+from src.business.budget_service import BudgetService
 from src.business.campaign_selector import CampaignSelector
 from src.business.campaigns.check_runner import CheckPlayer
 from src.business.campaigns.runner_player import RunnerCheckPlayer
@@ -35,6 +36,7 @@ from src.business.llm.settings import (
 from src.business.llm.topics import TopicPicker
 from src.business.runner_client import RunnerClient
 from src.data.database import db
+from src.data.repositories.budget_caps_repository import BudgetCapsRepository
 from src.data.repositories.campaign_repository import CampaignRepository
 from src.data.repositories.llm_usage_repository import LlmUsageRepository
 from src.data.repositories.run_repository import RunRepository
@@ -73,6 +75,17 @@ def build_game_service(runner_url: str | None = None) -> GameService:
     )
 
 
+def build_budget_service(settings: LlmSettings | None = None) -> BudgetService:
+    """Construct the budget service on the shared database session."""
+    session = db.session
+    return BudgetService(
+        BudgetCapsRepository(session),
+        LlmUsageRepository(session),
+        settings or load_llm_settings(),
+        partial(datetime.now, UTC),
+    )
+
+
 def build_budget_ledger(settings: LlmSettings) -> BudgetLedger:
     """Construct the LLM budget ledger on the shared database session.
 
@@ -82,12 +95,15 @@ def build_budget_ledger(settings: LlmSettings) -> BudgetLedger:
     Returns:
         BudgetLedger that records to the llm_usage_records table.
     """
+    caps = build_budget_service(settings).effective_caps
+    total, daily = caps()
     return BudgetLedger(
         LlmUsageRepository(db.session),
         settings.prices,
-        settings.total_budget_usd,
-        settings.daily_budget_usd,
+        total,
+        daily,
         partial(datetime.now, UTC),
+        caps=caps,
     )
 
 
