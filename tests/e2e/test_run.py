@@ -36,7 +36,6 @@ WORKER_SOURCE = (
     / "pyodide_worker.js"
 )
 
-
 PYTHON_SECONDS = 60
 EXECUTION_SECONDS = 10
 WAIT_INTERVAL = 0.05

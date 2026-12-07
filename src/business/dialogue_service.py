@@ -29,7 +29,6 @@ REQUIRED_EVENTS = frozenset(
     }
 )
 
-
 REQUIRED_VERDICT_KEYS = frozenset(
     {
         "pass_heading",

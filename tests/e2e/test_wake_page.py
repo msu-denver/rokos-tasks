@@ -37,7 +37,6 @@ TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
 # Polls are 2 s apart; a full wake takes a few polls.
 WAIT_SECONDS = 20
 
-
 ASLEEP = (200, '{"vm": "asleep", "app": false}')
 RUNNING = (200, '{"vm": "running", "app": false}')
 READY = (200, '{"vm": "running", "app": true}')
